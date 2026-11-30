@@ -65,3 +65,4 @@ nodes:
       - "Avatares PNG transparentes em static/avatars/ com cache-busting e network-first no sw.js"
       - "Janela flutuante always-on-top (app/desktop_widget.py) + vozes sinteticas SAPI/Web Speech (app/voice.py)"
       - "Modo 3 (flutuante) adicionado ao iniciar.ps1"
+      - "PWA com microfone STT (pt-BR), desbloqueio de audio no Safari iOS, botao ▶ Ouvir e vozes neurais masculinas ajustadas"

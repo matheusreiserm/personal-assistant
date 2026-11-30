@@ -1,6 +1,36 @@
 import { api } from './api.js';
 import { state } from './state.js';
 
+const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+const sharedAudio = new Audio();
+let activeAudioUrl = null;
+let audioUnlocked = false;
+
+export function unlockAudio() {
+  if (audioUnlocked) return;
+  try {
+    sharedAudio.src = SILENT_WAV;
+    const p = sharedAudio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        sharedAudio.pause();
+        audioUnlocked = true;
+      }).catch(() => {});
+    }
+  } catch {}
+}
+
+export function stopAudio() {
+  try {
+    sharedAudio.pause();
+  } catch {}
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
+}
+
 export function fillAvatarNode(node, persona) {
   if (!node) return;
   node.innerHTML = '';
@@ -18,15 +48,14 @@ export function fillAvatarNode(node, persona) {
   }
 }
 
-let activeAudio = null;
-
-export function speakReply(text, persona) {
-  if (!state.voiceEnabled || !text) return;
-  if (activeAudio) {
-    try {
-      activeAudio.pause();
-      activeAudio = null;
-    } catch {}
+export function speakReply(text, persona, forcePlay = false) {
+  if ((!state.voiceEnabled && !forcePlay) || !text) return;
+  try {
+    sharedAudio.pause();
+  } catch {}
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = null;
   }
 
   fetch('/api/tts', {
@@ -40,16 +69,13 @@ export function speakReply(text, persona) {
       return res.blob();
     })
     .then((blob) => {
-      if (!state.voiceEnabled) return;
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      activeAudio = audio;
-      audio.onended = () => URL.revokeObjectURL(url);
-      audio.onerror = () => URL.revokeObjectURL(url);
-      return audio.play();
+      if (!state.voiceEnabled && !forcePlay) return;
+      activeAudioUrl = URL.createObjectURL(blob);
+      sharedAudio.src = activeAudioUrl;
+      return sharedAudio.play();
     })
     .catch(() => {
-      if (!state.voiceEnabled || !('speechSynthesis' in window)) return;
+      if ((!state.voiceEnabled && !forcePlay) || !('speechSynthesis' in window)) return;
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
@@ -57,9 +83,7 @@ export function speakReply(text, persona) {
         utter.rate = persona?.voice_preset?.rate || 1.0;
         utter.pitch = persona?.voice_preset?.pitch || 1.0;
         window.speechSynthesis.speak(utter);
-      } catch {
-        // Ignora caso speechSynthesis não esteja disponível no dispositivo
-      }
+      } catch {}
     });
 }
 
@@ -75,11 +99,12 @@ function appendMessage(container, msg, explicitPersona = null) {
   const isUser = msg.role === 'user';
   const row = document.createElement('div');
   row.className = `msg-row ${isUser ? 'user' : 'assistant'}`;
+  const msgPersona = explicitPersona || resolveMessagePersona(msg.persona_id);
 
   if (!isUser) {
     const av = document.createElement('div');
     av.className = 'avatar-circle avatar-sm';
-    fillAvatarNode(av, explicitPersona || resolveMessagePersona(msg.persona_id));
+    fillAvatarNode(av, msgPersona);
     row.appendChild(av);
   }
 
@@ -97,6 +122,21 @@ function appendMessage(container, msg, explicitPersona = null) {
       pills.appendChild(pill);
     }
     el.appendChild(pills);
+  }
+
+  if (!isUser && msg.content) {
+    const footer = document.createElement('div');
+    footer.className = 'msg-footer';
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.className = 'play-msg-btn';
+    playBtn.textContent = '▶ Ouvir';
+    playBtn.onclick = () => {
+      unlockAudio();
+      speakReply(msg.content, msgPersona, true);
+    };
+    footer.appendChild(playBtn);
+    el.appendChild(footer);
   }
 
   row.appendChild(el);
@@ -135,11 +175,13 @@ export function initChat(onAuthError, onDataChanged, onPersonaSync) {
   const form = document.getElementById('chat-form');
   const input = document.getElementById('chat-input');
   const sendBtn = document.getElementById('chat-send-btn');
+  const micBtn = document.getElementById('mic-btn');
   const box = document.getElementById('chat-messages');
 
   async function sendText(text) {
     const clean = text.trim();
     if (!clean) return;
+    unlockAudio();
     appendMessage(box, { role: 'user', content: clean, actions: [] });
     input.value = '';
     sendBtn.disabled = true;
@@ -150,12 +192,13 @@ export function initChat(onAuthError, onDataChanged, onPersonaSync) {
       if (res.persona && onPersonaSync) {
         onPersonaSync(res.persona);
       }
+      const replyPersona = res.persona || state.activePersona;
       appendMessage(
         box,
         { role: 'assistant', content: res.reply, actions: res.actions || [] },
-        res.persona || state.activePersona
+        replyPersona
       );
-      speakReply(res.reply, res.persona || state.activePersona);
+      speakReply(res.reply, replyPersona, false);
       if ((res.actions || []).length > 0 && onDataChanged) {
         onDataChanged();
       }
@@ -180,4 +223,54 @@ export function initChat(onAuthError, onDataChanged, onPersonaSync) {
   document.querySelectorAll('.chip[data-prompt]').forEach((btn) => {
     btn.addEventListener('click', () => sendText(btn.dataset.prompt || ''));
   });
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (micBtn) {
+    if (!SpeechRec) {
+      micBtn.classList.add('hidden');
+    } else {
+      let recognition = null;
+      let listening = false;
+
+      const setListening = (on) => {
+        listening = on;
+        micBtn.classList.toggle('recording', on);
+        micBtn.textContent = on ? '⏹' : '🎤';
+      };
+
+      micBtn.addEventListener('click', () => {
+        unlockAudio();
+        if (listening && recognition) {
+          recognition.stop();
+          return;
+        }
+        recognition = new SpeechRec();
+        recognition.lang = 'pt-BR';
+        recognition.interimResults = true;
+        recognition.continuous = false;
+
+        recognition.onstart = () => setListening(true);
+        recognition.onresult = (event) => {
+          let transcript = '';
+          let isFinal = false;
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            transcript += event.results[i][0].transcript;
+            if (event.results[i].isFinal) isFinal = true;
+          }
+          input.value = transcript.trim();
+          if (isFinal && input.value) {
+            setListening(false);
+            sendText(input.value);
+          }
+        };
+        recognition.onerror = () => setListening(false);
+        recognition.onend = () => setListening(false);
+        try {
+          recognition.start();
+        } catch {
+          setListening(false);
+        }
+      });
+    }
+  }
 }

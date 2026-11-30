@@ -1,3 +1,8 @@
+let savedVoice = false;
+try {
+  savedVoice = localStorage.getItem('assistant_voice_enabled') === 'true';
+} catch {}
+
 export const state = {
   activeTab: 'chat',
   geminiConfigured: true,
@@ -5,5 +10,5 @@ export const state = {
   memoryQuery: '',
   activePersona: null,
   personas: [],
-  voiceEnabled: false,
+  voiceEnabled: savedVoice,
 };

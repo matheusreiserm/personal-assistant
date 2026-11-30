@@ -226,6 +226,39 @@ html, body {
   color: #fecaca;
 }
 
+.msg-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.play-msg-btn {
+  background: rgba(15, 23, 42, 0.65);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.play-msg-btn:active, .play-msg-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.mic-btn {
+  min-width: 46px;
+  min-height: 46px;
+  flex-shrink: 0;
+}
+
+.mic-btn.recording {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: var(--danger);
+  color: #fecaca;
+}
+
 .quick-prompts {
   display: flex;
   gap: 8px;

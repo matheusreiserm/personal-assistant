@@ -25,8 +25,10 @@ Para habilitar o chat com linguagem natural usando o **Gemini API (tier gratuito
   .\iniciar.ps1 -Modo local       # ou -Modo iphone | -Modo flutuante
   ```
 
-### Personas e Avatares (`Zico pelado` e `Lule / Painho`)
-- Alterne no seletor do topo da PWA, na janela flutuante ou chamando no chat (ex.: `"Painho, adiciona café na lista"`, `"chama o Zico pelado"`).
+### Personas, Voz e Avatares (`Zico pelado` e `Lule / Painho`)
+- Alterne no seletor do topo da PWA (ou tocando no avatar circular), na janela flutuante ou chamando no chat (ex.: `"Painho, adiciona café na lista"`, `"chama o Zico pelado"`).
+- **No app PWA (PC e iPhone)**: use `🎤` para ditar comandos em português (requer HTTPS no iPhone), `🔊` para ativar leitura automática com vozes neurais masculinas originais (`POST /api/tts`), e `▶ Ouvir` em qualquer resposta.
+- **Na janela flutuante do Windows**: arraste o avatar para mover, use a roda do mouse (ou botão direito / `A−` `A+`) para ajustar o tamanho.
 - As imagens ficam em `static/avatars/` (`zico_pelado.png|jpg|webp` e `painho.png|jpg|webp`). Basta substituir os arquivos na pasta e atualizar — o service worker usa *network-first* com versionamento automático.
 
 ### 3. Abrir no iPhone via HTTPS (PWA na Tela de Início)

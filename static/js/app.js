@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { fillAvatarNode, initChat, loadChat } from './chat.js';
+import { fillAvatarNode, initChat, loadChat, stopAudio, unlockAudio } from './chat.js';
 import { state } from './state.js';
 import { renderTab } from './tabs.js';
 
@@ -32,6 +32,16 @@ function applyActivePersona(persona) {
   renderPersonaSwitcher();
 }
 
+async function selectPersonaById(personaId) {
+  try {
+    const res = await api.setActivePersona(personaId);
+    if (Array.isArray(res.personas)) state.personas = res.personas;
+    applyActivePersona(res.active_persona);
+  } catch (err) {
+    if (err.message.includes('Autenticação')) showPinLock();
+  }
+}
+
 function renderPersonaSwitcher() {
   if (!personaSwitcher || !Array.isArray(state.personas)) return;
   personaSwitcher.innerHTML = '';
@@ -41,17 +51,15 @@ function renderPersonaSwitcher() {
     btn.className = `persona-pill${state.activePersona?.id === p.id ? ' active' : ''}`;
     btn.textContent = p.id === 'lule' ? 'Painho' : p.name;
     btn.title = `Alternar para ${p.name}`;
-    btn.onclick = async () => {
-      try {
-        const res = await api.setActivePersona(p.id);
-        if (Array.isArray(res.personas)) state.personas = res.personas;
-        applyActivePersona(res.active_persona);
-      } catch (err) {
-        if (err.message.includes('Autenticação')) showPinLock();
-      }
-    };
+    btn.onclick = () => selectPersonaById(p.id);
     personaSwitcher.appendChild(btn);
   }
+}
+
+function syncVoiceIcon() {
+  if (!voiceToggleBtn) return;
+  voiceToggleBtn.textContent = state.voiceEnabled ? '🔊' : '🔇';
+  voiceToggleBtn.title = state.voiceEnabled ? 'Voz ligada' : 'Voz desligada';
 }
 
 function switchTab(tabName) {
@@ -82,12 +90,28 @@ async function bootstrap() {
     switchTab(state.activeTab);
   });
 
+  if (headerAvatar) {
+    headerAvatar.style.cursor = 'pointer';
+    headerAvatar.title = 'Toque para alternar Zico pelado / Painho';
+    headerAvatar.addEventListener('click', () => {
+      if (!state.personas.length) return;
+      const nextId = state.activePersona?.id === 'lule' ? 'zico_pelado' : 'lule';
+      selectPersonaById(nextId);
+    });
+  }
+
+  syncVoiceIcon();
   if (voiceToggleBtn) {
     voiceToggleBtn.addEventListener('click', () => {
       state.voiceEnabled = !state.voiceEnabled;
-      voiceToggleBtn.textContent = state.voiceEnabled ? '🔊' : '🔇';
-      if (!state.voiceEnabled && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+      try {
+        localStorage.setItem('assistant_voice_enabled', String(state.voiceEnabled));
+      } catch {}
+      syncVoiceIcon();
+      if (state.voiceEnabled) {
+        unlockAudio();
+      } else {
+        stopAudio();
       }
     });
   }
