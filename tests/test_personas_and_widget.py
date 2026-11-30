@@ -151,3 +151,25 @@ def test_avatar_http_serving_and_synthetic_voice_ssml(client: TestClient) -> Non
     assert root_z.tag.endswith("speak")
     assert root_l.tag.endswith("speak")
     assert ssml_z != ssml_l
+
+    preset_z = personas.PERSONAS["zico_pelado"].voice_preset
+    preset_l = personas.PERSONAS["lule"].voice_preset
+    assert preset_z["edge_voice"] == "pt-BR-AntonioNeural"
+    assert preset_l["edge_voice"] == "pt-BR-AntonioNeural"
+    assert preset_z["edge_pitch"] != preset_l["edge_pitch"]
+    assert preset_z["edge_rate"] != preset_l["edge_rate"]
+
+
+def test_tts_endpoint_returns_mpeg_and_validates(client: TestClient, monkeypatch: Any) -> None:
+    monkeypatch.setattr(
+        voice,
+        "synthesize_neural_mp3",
+        lambda text, persona_id="zico_pelado": b"ID3FAKEAUDIO" + persona_id.encode("utf-8"),
+    )
+    res_ok = client.post("/api/tts", json={"text": "Olá!", "persona_id": "lule"})
+    assert res_ok.status_code == 200
+    assert res_ok.headers.get("content-type", "").startswith("audio/mpeg")
+    assert b"lule" in res_ok.content
+
+    res_empty = client.post("/api/tts", json={"text": ""})
+    assert res_empty.status_code == 422

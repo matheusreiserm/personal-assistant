@@ -34,7 +34,15 @@ PERSONAS: dict[str, PersonaConfig] = {
         aliases=("zico pelado", "zico"),
         file_stem="zico_pelado",
         fallback_initials="ZP",
-        voice_preset={"rate": 1.08, "pitch": 1.12, "sapi_rate": 2, "sapi_pitch": "+8%"},
+        voice_preset={
+            "rate": 1.08,
+            "pitch": 1.12,
+            "sapi_rate": 2,
+            "sapi_pitch": "+8%",
+            "edge_voice": "pt-BR-AntonioNeural",
+            "edge_rate": "+8%",
+            "edge_pitch": "+10Hz",
+        },
     ),
     "lule": PersonaConfig(
         id="lule",
@@ -42,7 +50,15 @@ PERSONAS: dict[str, PersonaConfig] = {
         aliases=("painho", "lule", "lula"),
         file_stem="painho",
         fallback_initials="LU",
-        voice_preset={"rate": 0.92, "pitch": 0.82, "sapi_rate": -1, "sapi_pitch": "-12%"},
+        voice_preset={
+            "rate": 0.90,
+            "pitch": 0.78,
+            "sapi_rate": -2,
+            "sapi_pitch": "-12%",
+            "edge_voice": "pt-BR-AntonioNeural",
+            "edge_rate": "-8%",
+            "edge_pitch": "-18Hz",
+        },
     ),
 }
 

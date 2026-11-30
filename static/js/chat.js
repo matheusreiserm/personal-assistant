@@ -18,18 +18,49 @@ export function fillAvatarNode(node, persona) {
   }
 }
 
+let activeAudio = null;
+
 export function speakReply(text, persona) {
-  if (!state.voiceEnabled || !('speechSynthesis' in window) || !text) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'pt-BR';
-    utter.rate = persona?.voice_preset?.rate || 1.0;
-    utter.pitch = persona?.voice_preset?.pitch || 1.0;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // Ignora caso speechSynthesis não esteja disponível no dispositivo
+  if (!state.voiceEnabled || !text) return;
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio = null;
+    } catch {}
   }
+
+  fetch('/api/tts', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, persona_id: persona?.id || null }),
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error('TTS unavailable');
+      return res.blob();
+    })
+    .then((blob) => {
+      if (!state.voiceEnabled) return;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      activeAudio = audio;
+      audio.onended = () => URL.revokeObjectURL(url);
+      audio.onerror = () => URL.revokeObjectURL(url);
+      return audio.play();
+    })
+    .catch(() => {
+      if (!state.voiceEnabled || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'pt-BR';
+        utter.rate = persona?.voice_preset?.rate || 1.0;
+        utter.pitch = persona?.voice_preset?.pitch || 1.0;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignora caso speechSynthesis não esteja disponível no dispositivo
+      }
+    });
 }
 
 function resolveMessagePersona(personaId) {

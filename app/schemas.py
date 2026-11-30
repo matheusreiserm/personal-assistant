@@ -41,6 +41,11 @@ class PersonaSwitchRequest(BaseModel):
     persona_id: str = Field(..., min_length=1, max_length=40)
 
 
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000)
+    persona_id: str | None = Field(default=None, max_length=40)
+
+
 class ChatResponse(BaseModel):
     reply: str
     configured: bool = True

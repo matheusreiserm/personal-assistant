@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from app import personas, schemas, services
+from app import personas, schemas, services, voice
 from app.auth import (
     SESSION_COOKIE_NAME,
     auth_required_for_request,
@@ -118,6 +118,22 @@ def personas_set_active(
         "active_persona": personas.serialize_persona(active_id),
         "personas": personas.list_personas(),
     }
+
+
+@router.post("/tts", dependencies=[Depends(require_auth)])
+def text_to_speech(payload: schemas.TTSRequest, request: Request) -> Response:
+    settings = _settings(request)
+    pid = payload.persona_id or services.get_active_persona_id(settings.db_path)
+    try:
+        mp3_bytes = voice.synthesize_neural_mp3(payload.text, persona_id=pid)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Síntese neural indisponível no momento: {str(exc)[:100]}",
+        ) from exc
+    return Response(content=mp3_bytes, media_type="audio/mpeg")
 
 
 # --- Chat ---

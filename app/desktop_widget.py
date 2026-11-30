@@ -1,8 +1,9 @@
-"""Janela flutuante no Windows (always-on-top) com avatares selecionáveis e voz sintética."""
+"""Janela flutuante no Windows (always-on-top) com avatares redimensionáveis e voz neural."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import threading
 import tkinter as tk
@@ -13,6 +14,7 @@ from typing import Any
 import httpx
 from PIL import Image, ImageDraw, ImageTk
 
+from app.config import BASE_DIR
 from app.personas import AVATARS_DIR, AVATAR_EXTENSIONS, DEFAULT_PERSONA_ID, PERSONAS, list_personas
 from app.voice import DesktopVoiceSpeaker
 
@@ -20,10 +22,15 @@ CHROMA_KEY = "#010203"
 BG_MAIN = "#0b1120"
 BG_CARD = "#111827"
 BG_INPUT = "#1e293b"
-BORDER = "#283548"
 ACCENT = "#10b981"
 TEXT_MAIN = "#f8fafc"
 TEXT_MUTED = "#94a3b8"
+
+DEFAULT_AVATAR_HEIGHT = 200
+MIN_AVATAR_HEIGHT = 100
+MAX_AVATAR_HEIGHT = 420
+AVATAR_STEP = 24
+PREFS_FILE = BASE_DIR / "data" / "widget_prefs.json"
 
 
 def _find_avatar_file(persona_id: str, avatars_dir: Path = AVATARS_DIR) -> Path | None:
@@ -37,7 +44,9 @@ def _find_avatar_file(persona_id: str, avatars_dir: Path = AVATARS_DIR) -> Path 
     return None
 
 
-def _make_chroma_cutout(persona_id: str, target_height: int = 138) -> ImageTk.PhotoImage:
+def _make_chroma_cutout(
+    persona_id: str, target_height: int = DEFAULT_AVATAR_HEIGHT
+) -> ImageTk.PhotoImage:
     """Gera imagem recortada sobre fundo chroma-key (#010203) para flutuar sem caixa."""
     path = _find_avatar_file(persona_id)
     if path:
@@ -46,12 +55,16 @@ def _make_chroma_cutout(persona_id: str, target_height: int = 138) -> ImageTk.Ph
         new_w = max(48, int(img.width * ratio))
         img = img.resize((new_w, target_height), Image.Resampling.LANCZOS)
     else:
-        size = 96
+        size = max(72, int(target_height * 0.7))
         img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
-        draw.ellipse((2, 2, size - 2, size - 2), fill=(6, 95, 70, 255), outline=(16, 185, 129, 255), width=3)
+        draw.ellipse(
+            (2, 2, size - 2, size - 2),
+            fill=(6, 95, 70, 255),
+            outline=(16, 185, 129, 255),
+            width=3,
+        )
 
-    # Compõe preservando transparência via threshold nítido contra chroma key
     key_rgb = (1, 2, 3)
     pixels = img.load()
     out = Image.new("RGB", img.size, key_rgb)
@@ -60,11 +73,7 @@ def _make_chroma_cutout(persona_id: str, target_height: int = 138) -> ImageTk.Ph
         for x in range(img.width):
             r, g, b, a = pixels[x, y]
             if a >= 128:
-                # Evita colisão acidental com a cor de chroma key
-                if (r, g, b) == key_rgb:
-                    out_px[x, y] = (2, 3, 4)
-                else:
-                    out_px[x, y] = (r, g, b)
+                out_px[x, y] = (2, 3, 4) if (r, g, b) == key_rgb else (r, g, b)
             else:
                 out_px[x, y] = key_rgb
     return ImageTk.PhotoImage(out)
@@ -75,7 +84,6 @@ def _make_circle_avatar(persona_id: str, size: int = 42) -> ImageTk.PhotoImage:
     path = _find_avatar_file(persona_id)
     if path:
         src = Image.open(path).convert("RGBA")
-        # Crop quadrado focado no topo/rosto
         side = min(src.width, src.height)
         left = (src.width - side) // 2
         top = min(max(0, int((src.height - side) * 0.15)), src.height - side)
@@ -97,7 +105,7 @@ def _make_circle_avatar(persona_id: str, size: int = 42) -> ImageTk.PhotoImage:
 
 
 class FloatingAssistantApp:
-    """Companheiro flutuante no Windows com avatares e voz sintética."""
+    """Companheiro flutuante no Windows com avatares redimensionáveis e voz neural."""
 
     def __init__(self, base_url: str, access_token: str = "", smoke_test: bool = False):
         self.base_url = base_url.rstrip("/")
@@ -107,17 +115,18 @@ class FloatingAssistantApp:
 
         self.personas = list_personas()
         self.active_persona_id = DEFAULT_PERSONA_ID
+        self.avatar_height = self._load_avatar_height()
         self.voice_enabled = False
         self.expanded = False
         self._busy = False
         self._drag_start = (0, 0)
         self._dragged = False
-        self._cutout_cache: dict[str, ImageTk.PhotoImage] = {}
-        self._circle_cache: dict[str, ImageTk.PhotoImage] = {}
-        self._mtimes: dict[str, int] = {}
+        self._cutout_cache: dict[tuple[str, int, int], ImageTk.PhotoImage] = {}
+        self._circle_cache: dict[tuple[str, int], ImageTk.PhotoImage] = {}
 
         self.root = tk.Tk()
         self.root.title("Assistente Pessoal")
+        self.root.configure(bg=CHROMA_KEY)
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         try:
@@ -127,10 +136,11 @@ class FloatingAssistantApp:
 
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
-        self._win_x = max(20, sw - 210)
-        self._win_y = max(40, sh - 240)
+        self._win_x = max(20, sw - 260)
+        self._win_y = max(40, sh - self.avatar_height - 90)
 
         self._build_collapsed_view()
+        self._build_context_menu()
         self._build_expanded_view()
         self._show_collapsed()
 
@@ -138,27 +148,47 @@ class FloatingAssistantApp:
             self._async_sync_state(load_history=True)
             self.root.after(3000, self._poll_persona_loop)
         else:
-            # Smoke test: verifica os dois avatares e alternância colapsado/expandido
-            self.set_active_persona("lule")
-            self._show_expanded()
-            self._show_collapsed()
-            self.root.after(300, self.close)
+            self.root.after(120, self._run_smoke_assertions)
+
+    def _load_avatar_height(self) -> int:
+        if self.smoke_test:
+            return DEFAULT_AVATAR_HEIGHT
+        try:
+            if PREFS_FILE.is_file():
+                data = json.loads(PREFS_FILE.read_text(encoding="utf-8"))
+                val = int(data.get("avatar_height", DEFAULT_AVATAR_HEIGHT))
+                return max(MIN_AVATAR_HEIGHT, min(MAX_AVATAR_HEIGHT, val))
+        except Exception:
+            pass
+        return DEFAULT_AVATAR_HEIGHT
+
+    def _save_avatar_height(self) -> None:
+        if self.smoke_test:
+            return
+        try:
+            PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            PREFS_FILE.write_text(
+                json.dumps({"avatar_height": self.avatar_height}),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
     def _get_cutout(self, pid: str) -> ImageTk.PhotoImage:
         path = _find_avatar_file(pid)
         mtime = path.stat().st_mtime_ns if path else 0
-        if pid not in self._cutout_cache or self._mtimes.get(f"cut:{pid}") != mtime:
-            self._cutout_cache[pid] = _make_chroma_cutout(pid)
-            self._mtimes[f"cut:{pid}"] = mtime
-        return self._cutout_cache[pid]
+        key = (pid, self.avatar_height, mtime)
+        if key not in self._cutout_cache:
+            self._cutout_cache[key] = _make_chroma_cutout(pid, target_height=self.avatar_height)
+        return self._cutout_cache[key]
 
     def _get_circle(self, pid: str) -> ImageTk.PhotoImage:
         path = _find_avatar_file(pid)
         mtime = path.stat().st_mtime_ns if path else 0
-        if pid not in self._circle_cache or self._mtimes.get(f"cir:{pid}") != mtime:
-            self._circle_cache[pid] = _make_circle_avatar(pid)
-            self._mtimes[f"cir:{pid}"] = mtime
-        return self._circle_cache[pid]
+        key = (pid, mtime)
+        if key not in self._circle_cache:
+            self._circle_cache[key] = _make_circle_avatar(pid)
+        return self._circle_cache[key]
 
     def _build_collapsed_view(self) -> None:
         self.collapsed_frame = tk.Frame(self.root, bg=CHROMA_KEY, bd=0, highlightthickness=0)
@@ -187,6 +217,35 @@ class FloatingAssistantApp:
             w.bind("<ButtonPress-1>", self._on_drag_start)
             w.bind("<B1-Motion>", self._on_drag_move)
             w.bind("<ButtonRelease-1>", self._on_collapsed_release)
+            w.bind("<MouseWheel>", self._on_avatar_wheel)
+            w.bind("<Button-3>", self._on_context_menu)
+
+    def _build_context_menu(self) -> None:
+        self.context_menu = tk.Menu(self.root, tearoff=0, bg=BG_CARD, fg=TEXT_MAIN)
+        self.context_menu.add_command(
+            label="Aumentar avatar (+)",
+            command=lambda: self._change_avatar_size(AVATAR_STEP),
+        )
+        self.context_menu.add_command(
+            label="Diminuir avatar (-)",
+            command=lambda: self._change_avatar_size(-AVATAR_STEP),
+        )
+        self.context_menu.add_command(
+            label=f"Tamanho padrão ({DEFAULT_AVATAR_HEIGHT}px)",
+            command=lambda: self._set_avatar_size(DEFAULT_AVATAR_HEIGHT),
+        )
+        self.context_menu.add_separator()
+        self.context_menu.add_command(
+            label="Zico pelado",
+            command=lambda: self._on_switch_clicked("zico_pelado"),
+        )
+        self.context_menu.add_command(
+            label="Painho (Lule)",
+            command=lambda: self._on_switch_clicked("lule"),
+        )
+        self.context_menu.add_separator()
+        self.context_menu.add_command(label="Abrir chat", command=self._show_expanded)
+        self.context_menu.add_command(label="Fechar", command=self.close)
 
     def _build_expanded_view(self) -> None:
         self.expanded_frame = tk.Frame(
@@ -197,7 +256,6 @@ class FloatingAssistantApp:
             bd=0,
         )
 
-        # Header arrastável
         header = tk.Frame(self.expanded_frame, bg=BG_CARD, padx=10, pady=8)
         header.pack(fill="x")
         header.bind("<ButtonPress-1>", self._on_drag_start)
@@ -260,7 +318,6 @@ class FloatingAssistantApp:
             cursor="hand2",
         ).pack(side="left", padx=(2, 0))
 
-        # Barra de personas + voz sintética
         bar = tk.Frame(self.expanded_frame, bg=BG_MAIN, padx=10, pady=6)
         bar.pack(fill="x")
         self.persona_buttons: dict[str, tk.Button] = {}
@@ -277,8 +334,33 @@ class FloatingAssistantApp:
                 pady=3,
                 cursor="hand2",
             )
-            btn.pack(side="left", padx=(0, 6))
+            btn.pack(side="left", padx=(0, 5))
             self.persona_buttons[pid] = btn
+
+        tk.Button(
+            bar,
+            text="A−",
+            command=lambda: self._change_avatar_size(-AVATAR_STEP),
+            bg=BG_INPUT,
+            fg=TEXT_MAIN,
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=5,
+            pady=3,
+            cursor="hand2",
+        ).pack(side="left", padx=(0, 3))
+        tk.Button(
+            bar,
+            text="A+",
+            command=lambda: self._change_avatar_size(AVATAR_STEP),
+            bg=BG_INPUT,
+            fg=TEXT_MAIN,
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=5,
+            pady=3,
+            cursor="hand2",
+        ).pack(side="left")
 
         self.voice_btn = tk.Button(
             bar,
@@ -294,7 +376,6 @@ class FloatingAssistantApp:
         )
         self.voice_btn.pack(side="right")
 
-        # Área de chat
         self.chat_text = tk.Text(
             self.expanded_frame,
             bg=BG_CARD,
@@ -312,7 +393,6 @@ class FloatingAssistantApp:
         self.chat_text.tag_configure("assistant", foreground=TEXT_MAIN)
         self.chat_text.tag_configure("meta", foreground=TEXT_MUTED, font=("Segoe UI", 8))
 
-        # Composer
         comp = tk.Frame(self.expanded_frame, bg=BG_MAIN, padx=10, pady=8)
         comp.pack(fill="x")
         self.entry = tk.Entry(
@@ -348,29 +428,61 @@ class FloatingAssistantApp:
         ny = event.y_root - self._drag_start[1]
         if abs(nx - self.root.winfo_x()) > 4 or abs(ny - self.root.winfo_y()) > 4:
             self._dragged = True
-        self._win_x, self._win_y = nx, ny
+        if not self.expanded:
+            self._win_x, self._win_y = nx, ny
         self.root.geometry(f"+{nx}+{ny}")
 
     def _on_collapsed_release(self, _event: tk.Event[Any]) -> None:
         if not self._dragged:
             self._show_expanded()
 
+    def _on_avatar_wheel(self, event: tk.Event[Any]) -> None:
+        step = AVATAR_STEP if event.delta > 0 else -AVATAR_STEP
+        self._change_avatar_size(step)
+
+    def _on_context_menu(self, event: tk.Event[Any]) -> None:
+        try:
+            self.context_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.context_menu.grab_release()
+
+    def _set_avatar_size(self, new_height: int) -> None:
+        clamped = max(MIN_AVATAR_HEIGHT, min(MAX_AVATAR_HEIGHT, int(new_height)))
+        if clamped == self.avatar_height:
+            return
+        self.avatar_height = clamped
+        self._save_avatar_height()
+        self.set_active_persona(self.active_persona_id)
+        if not self.expanded:
+            self._fit_collapsed_geometry()
+
+    def _change_avatar_size(self, delta: int) -> None:
+        self._set_avatar_size(self.avatar_height + delta)
+
+    def _fit_collapsed_geometry(self) -> None:
+        self.root.update_idletasks()
+        rw = max(80, self.collapsed_frame.winfo_reqwidth())
+        rh = max(80, self.collapsed_frame.winfo_reqheight())
+        self.root.geometry(f"{rw}x{rh}+{self._win_x}+{self._win_y}")
+
     def _show_collapsed(self) -> None:
         self.expanded = False
         self.expanded_frame.pack_forget()
+        self.root.configure(bg=CHROMA_KEY)
         self.collapsed_frame.pack()
         self.set_active_persona(self.active_persona_id)
-        self.root.geometry(f"+{self._win_x}+{self._win_y}")
+        self._fit_collapsed_geometry()
 
     def _show_expanded(self) -> None:
         self.expanded = True
         self.collapsed_frame.pack_forget()
+        self.root.configure(bg=BG_MAIN)
         self.expanded_frame.pack(fill="both", expand=True)
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
         w, h = 360, 490
-        x = min(max(12, self._win_x - 180), sw - w - 16)
-        y = min(max(12, self._win_y - 260), sh - h - 48)
+        x = min(max(12, self._win_x - 160), sw - w - 16)
+        y = min(max(12, self._win_y - 240), sh - h - 48)
         self.root.geometry(f"{w}x{h}+{x}+{y}")
         self.set_active_persona(self.active_persona_id)
         self.entry.focus_set()
@@ -392,6 +504,8 @@ class FloatingAssistantApp:
                 btn.configure(bg=ACCENT, fg="#052e16")
             else:
                 btn.configure(bg=BG_INPUT, fg=TEXT_MUTED)
+        if not self.expanded:
+            self._fit_collapsed_geometry()
 
     def _toggle_voice(self) -> None:
         self.voice_enabled = not self.voice_enabled
@@ -493,9 +607,15 @@ class FloatingAssistantApp:
                         for m in messages:
                             role = m.get("role")
                             pid = m.get("persona_id") or self.active_persona_id
-                            who = "Você" if role == "user" else PERSONAS.get(pid, PERSONAS[DEFAULT_PERSONA_ID]).name
+                            who = (
+                                "Você"
+                                if role == "user"
+                                else PERSONAS.get(pid, PERSONAS[DEFAULT_PERSONA_ID]).name
+                            )
                             acts = m.get("actions") or []
-                            meta = " · ".join(a.get("summary", "") for a in acts if a.get("summary"))
+                            meta = " · ".join(
+                                a.get("summary", "") for a in acts if a.get("summary")
+                            )
                             self._append_chat_line(
                                 who,
                                 m.get("content", ""),
@@ -512,6 +632,22 @@ class FloatingAssistantApp:
     def _poll_persona_loop(self) -> None:
         self._async_sync_state(load_history=False)
         self.root.after(3000, self._poll_persona_loop)
+
+    def _run_smoke_assertions(self) -> None:
+        self.set_active_persona("lule")
+        self._show_expanded()
+        self.root.update_idletasks()
+        self._show_collapsed()
+        self.root.update_idletasks()
+        w, h = self.root.winfo_width(), self.root.winfo_height()
+        assert w < 320 and h < 360, f"Janela recolhida ficou grande demais: {w}x{h}"
+
+        before_h = self.avatar_height
+        self._change_avatar_size(48)
+        assert self.avatar_height == before_h + 48
+        self._change_avatar_size(-48)
+        assert self.avatar_height == before_h
+        self.root.after(150, self.close)
 
     def close(self) -> None:
         self.speaker.stop()
