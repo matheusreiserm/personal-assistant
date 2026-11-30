@@ -1,0 +1,91 @@
+"""Configurações da aplicação carregadas de variáveis de ambiente e .env."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _parse_bool(value: str | None, default: bool = False) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "sim", "on"}
+
+
+@dataclass(slots=True)
+class Settings:
+    """Configurações de execução do Assistente Pessoal."""
+
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_models: tuple[str, ...] = ("gemini-3.1-flash-lite", "gemini-3.8-flash")
+    app_pin: str = ""
+    host: str = "127.0.0.1"
+    port: int = 8000
+    timezone: str = "America/Sao_Paulo"
+    db_path: Path = field(default_factory=lambda: BASE_DIR / "data" / "assistant.db")
+    require_auth_local: bool = False
+    session_secret: str = field(default_factory=lambda: secrets.token_hex(32))
+    gemini_timeout_ms: int = 20_000
+    chat_history_limit: int = 12
+
+    @property
+    def tzinfo(self) -> ZoneInfo:
+        """Retorna o ZoneInfo configurado (padrão America/Sao_Paulo)."""
+        return ZoneInfo(self.timezone)
+
+    def is_gemini_configured(self) -> bool:
+        """Indica se há uma chave Gemini preenchida e não vazia."""
+        key = (self.gemini_api_key or "").strip()
+        return bool(key) and key.lower() not in {"your_key_here", "sua_chave_aqui"}
+
+    def ensure_runtime_pin(self) -> str:
+        """Garante um PIN de acesso em memória caso APP_PIN esteja vazio."""
+        if not self.app_pin:
+            self.app_pin = f"{secrets.randbelow(900000) + 100000}"
+        return self.app_pin
+
+    @classmethod
+    def from_env(cls, env_file: Path | str | None = None) -> "Settings":
+        """Carrega configurações a partir de .env (se existir) e do ambiente."""
+        target_env = Path(env_file) if env_file else BASE_DIR / ".env"
+        if target_env.exists():
+            load_dotenv(target_env, override=False)
+
+        raw_db = os.getenv("DB_PATH", "data/assistant.db").strip() or "data/assistant.db"
+        db_path = Path(raw_db)
+        if not db_path.is_absolute():
+            db_path = BASE_DIR / db_path
+
+        port_raw = os.getenv("PORT", "8000").strip() or "8000"
+        pin = os.getenv("APP_PIN", "").strip()
+        session_secret = os.getenv("SESSION_SECRET", "").strip()
+        if not session_secret:
+            # Estável dentro do processo e derivado do segredo efêmero caso não informado
+            session_secret = secrets.token_hex(32)
+
+        raw_fallbacks = os.getenv(
+            "GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-3.8-flash"
+        ).strip()
+        fallback_models = tuple(m.strip() for m in raw_fallbacks.split(",") if m.strip())
+
+        return cls(
+            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+            or "gemini-3.5-flash-lite",
+            gemini_fallback_models=fallback_models,
+            app_pin=pin,
+            host=os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1",
+            port=int(port_raw),
+            timezone=os.getenv("TIMEZONE", "America/Sao_Paulo").strip() or "America/Sao_Paulo",
+            db_path=db_path,
+            require_auth_local=_parse_bool(os.getenv("REQUIRE_AUTH_LOCAL"), default=False),
+            session_secret=session_secret,
+        )

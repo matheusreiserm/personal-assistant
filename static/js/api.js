@@ -1,0 +1,78 @@
+export class AuthRequiredError extends Error {}
+
+async function request(path, options = {}) {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+
+  if (res.status === 401) {
+    throw new AuthRequiredError('Autenticação necessária');
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `Erro HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export const api = {
+  authStatus: () => request('/api/auth/status'),
+  login: (pin) => request('/api/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }),
+  getPersonas: () => request('/api/personas'),
+  setActivePersona: (persona_id) =>
+    request('/api/personas/active', { method: 'PUT', body: JSON.stringify({ persona_id }) }),
+  getChat: () => request('/api/chat'),
+  sendChat: (message) => request('/api/chat', { method: 'POST', body: JSON.stringify({ message }) }),
+
+  getShopping: () => request('/api/shopping'),
+  addShopping: (name, quantity = '1') =>
+    request('/api/shopping', { method: 'POST', body: JSON.stringify({ name, quantity }) }),
+  patchShopping: (id, body) =>
+    request(`/api/shopping/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteShopping: (id) => request(`/api/shopping/${id}`, { method: 'DELETE' }),
+  clearShoppingChecked: () =>
+    request('/api/shopping/clear', {
+      method: 'POST',
+      body: JSON.stringify({ only_checked: true, confirmed: true }),
+    }),
+
+  getToday: () => request('/api/today'),
+  getTasks: (status = 'all') => request(`/api/tasks?status=${encodeURIComponent(status)}`),
+  createTask: (title, due_date = null) =>
+    request('/api/tasks', { method: 'POST', body: JSON.stringify({ title, due_date }) }),
+  patchTask: (id, body) =>
+    request(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteTask: (id) => request(`/api/tasks/${id}`, { method: 'DELETE' }),
+
+  getReminders: (status = 'all') => request(`/api/reminders?status=${encodeURIComponent(status)}`),
+  createReminder: (message, remind_at) =>
+    request('/api/reminders', { method: 'POST', body: JSON.stringify({ message, remind_at }) }),
+  patchReminder: (id, body) =>
+    request(`/api/reminders/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteReminder: (id) => request(`/api/reminders/${id}`, { method: 'DELETE' }),
+
+  getInventory: (location = '') =>
+    request(`/api/inventory${location ? `?location=${encodeURIComponent(location)}` : ''}`),
+  upsertInventory: (name, location, quantity, unit = 'unidade') =>
+    request('/api/inventory', {
+      method: 'POST',
+      body: JSON.stringify({ name, location, quantity: Number(quantity), unit, mode: 'set' }),
+    }),
+  patchInventory: (id, body) =>
+    request(`/api/inventory/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteInventory: (id) => request(`/api/inventory/${id}`, { method: 'DELETE' }),
+
+  getMemory: (q = '') =>
+    request(`/api/memory${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  createMemory: (topic, fact) =>
+    request('/api/memory', { method: 'POST', body: JSON.stringify({ topic, fact }) }),
+  patchMemory: (id, body) =>
+    request(`/api/memory/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteMemory: (id) => request(`/api/memory/${id}`, { method: 'DELETE' }),
+};

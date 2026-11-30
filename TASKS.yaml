@@ -1,0 +1,67 @@
+version: 1
+project: personal-assistant-mvp
+updated_at: "2026-11-30T12:49:00-03:00"
+nodes:
+  N00:
+    name: Bootstrap e Ambiente Isolado
+    status: DONE
+    notes:
+      - ".venv criado com Python 3.14.7 e 43 wheels binarios via uv"
+      - "google-genai 3.6.1, fastapi, uvicorn, pydantic, tzdata, segno, pytest e httpx validados"
+      - "tools/cloudflared.exe 2026.11.2 baixado e verificado"
+      - ".env.example, .gitignore e requirements.txt criados"
+  N01:
+    name: Arquitetura Enxuta e Contratos
+    status: DONE
+    notes:
+      - "ARCHITECTURE.md criado com schema SQLite v1, 19+ tools tipadas, auth e timezone"
+  GATE_A:
+    name: Gate A - Runtime, Schema e Contratos Fechados
+    status: VERIFIED
+    notes:
+      - "Aprovacao autonoma apos validacao do runtime, SDK e arquitetura"
+  N02:
+    name: Fatia Vertical 1 - App, Auth, Gemini/Fake LLM, PWA e Lista de Compras
+    status: DONE
+    notes:
+      - "FastAPI + SQLite + Auth HMAC + GeminiProvider + FakeLLMProvider + PWA + Compras"
+      - "rodar.bat, iniciar.ps1 e scripts/qr_helper.py criados"
+      - "tests/test_shopping.py: 3/3 passed"
+  N03:
+    name: Fatia Vertical 2 - Tarefas, Lembretes e Resumo Diario
+    status: DONE
+    notes:
+      - "Tarefas, lembretes em America/Sao_Paulo e resumo Hoje/Amanha (API, tools e abas UI)"
+      - "tests/test_tasks_reminders.py: 3/3 passed"
+  N04:
+    name: Fatia Vertical 3 - Estoque Domestico e Memoria Factual
+    status: DONE
+    notes:
+      - "Estoque por local (geladeira, freezer, armario, despensa) e memoria editavel/buscavel"
+      - "tests/test_inventory_memory.py: 3/3 passed"
+  GATE_B:
+    name: Gate B - Validacao Real do MVP (8 Comandos + Restart)
+    status: VERIFIED
+    notes:
+      - "12/12 pytest passed (incluindo test_acceptance_8.py e test_security_auth.py)"
+      - "scripts/verify_e2e.py: servidor Uvicorn real validou 8 comandos, auth externo e persistencia apos restart"
+      - "scripts/verify_e2e.py --live-gemini: 8/8 comandos executados no Gemini real (gemini-3.5-flash-lite + fallback) com persistencia pos-restart"
+  N05:
+    name: Polimento Mobile, Seguranca, Scripts e Entrega (Gate C)
+    status: DONE
+    notes:
+      - "Manifest, sw.js, icones, AST PowerShell, QR helper, cloudflared e README.md verificados"
+      - "Fallback automatico em app/llm/gemini.py para 503/404/429 entre modelos Flash"
+  GATE_C:
+    name: Gate C - Entrega Final Validada
+    status: VERIFIED
+    notes:
+      - "Todos os criterios do MVP e validacao ao vivo com Gemini API aprovados"
+  N06:
+    name: Pos-MVP Item 7 - Personas, Avatares e Janela Flutuante no Windows
+    status: DONE
+    notes:
+      - "Personas zico_pelado e lule (Painho) persistidas no SQLite (schema v2)"
+      - "Avatares PNG transparentes em static/avatars/ com cache-busting e network-first no sw.js"
+      - "Janela flutuante always-on-top (app/desktop_widget.py) + vozes sinteticas SAPI/Web Speech (app/voice.py)"
+      - "Modo 3 (flutuante) adicionado ao iniciar.ps1"

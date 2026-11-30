@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Assistente">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+  <title>Assistente Pessoal</title>
+</head>
+<body>
+  <div id="pin-overlay" class="pin-overlay hidden" role="dialog" aria-modal="true">
+    <form id="pin-form" class="pin-card">
+      <h1>Acesso Protegido</h1>
+      <p>Digite o PIN exibido no terminal do servidor para acessar seu assistente.</p>
+      <input
+        id="pin-input"
+        type="password"
+        inputmode="numeric"
+        autocomplete="current-password"
+        placeholder="PIN de acesso"
+        required
+      />
+      <div id="pin-error" class="error-text hidden"></div>
+      <button type="submit" class="btn-primary">Entrar</button>
+    </form>
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div id="header-avatar" class="avatar-circle avatar-md" aria-hidden="true">ZP</div>
+        <div>
+          <div class="brand-title" id="active-persona-title">Assistente Pessoal</div>
+          <div id="status-subtitle" class="brand-sub">Pronto</div>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <div id="persona-switcher" class="persona-switcher" role="group" aria-label="Selecionar persona"></div>
+        <button id="voice-toggle-btn" class="icon-btn" title="Voz sintética" aria-label="Alternar voz">🔇</button>
+        <button id="refresh-btn" class="icon-btn" title="Atualizar" aria-label="Atualizar">↻</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Aba Chat -->
+      <section id="view-chat" class="tab-view active">
+        <div id="gemini-banner" class="info-banner hidden">
+          Modo local ativo (sem <code>GEMINI_API_KEY</code>). As abas abaixo funcionam 100% offline.
+          Para liberar o chat com IA, preencha <code>GEMINI_API_KEY</code> no arquivo <code>.env</code>.
+        </div>
+        <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+        <div class="quick-prompts">
+          <button type="button" class="chip" data-prompt="O que preciso comprar?">🛒 O que comprar?</button>
+          <button type="button" class="chip" data-prompt="O que tenho para fazer amanhã?">📅 Amanhã</button>
+          <button type="button" class="chip" data-prompt="Tenho arroz no armário?">🥫 Ver arroz</button>
+        </div>
+        <form id="chat-form" class="chat-composer">
+          <input
+            id="chat-input"
+            type="text"
+            placeholder="Ex.: Adiciona café e leite à lista de compras"
+            autocomplete="off"
+            required
+          />
+          <button type="submit" id="chat-send-btn" class="btn-primary">Enviar</button>
+        </form>
+      </section>
+
+      <!-- Aba Hoje -->
+      <section id="view-today" class="tab-view"></section>
+
+      <!-- Aba Tarefas -->
+      <section id="view-tasks" class="tab-view"></section>
+
+      <!-- Aba Compras -->
+      <section id="view-shopping" class="tab-view"></section>
+
+      <!-- Aba Estoque -->
+      <section id="view-inventory" class="tab-view"></section>
+
+      <!-- Aba Memória -->
+      <section id="view-memory" class="tab-view"></section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Navegação principal">
+      <button type="button" class="nav-btn active" data-tab="chat">
+        <span class="nav-ico">💬</span><span>Chat</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="today">
+        <span class="nav-ico">☀️</span><span>Hoje</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="tasks">
+        <span class="nav-ico">✅</span><span>Tarefas</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="shopping">
+        <span class="nav-ico">🛒</span><span>Compras</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="inventory">
+        <span class="nav-ico">📦</span><span>Estoque</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="memory">
+        <span class="nav-ico">🧠</span><span>Memória</span>
+      </button>
+    </nav>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

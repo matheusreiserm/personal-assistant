@@ -1,0 +1,57 @@
+# Assistente Pessoal (MVP Ultra-Simples)
+
+Assistente pessoal doméstico com **Chat em português brasileiro**, **Lista de Compras**, **Tarefas**, **Lembretes (`America/Sao_Paulo`)**, **Resumo Diário (Hoje/Amanhã)**, **Estoque Doméstico** e **Memória Factual** — rodando em um único processo Python (`FastAPI` + `Uvicorn` + `SQLite`) e servindo uma **PWA instalável no iPhone**.
+
+## Uso Rápido em 3 Passos
+
+### 1. Instalar / Configurar (primeira vez)
+Se o `.venv` ainda não existir, o script `iniciar.ps1` cria tudo automaticamente.
+Para habilitar o chat com linguagem natural usando o **Gemini API (tier gratuito)**:
+1. Copie `.env.example` para `.env` (ou deixe `rodar.bat` criar na primeira execução).
+2. Crie uma chave gratuita no Google AI Studio e preencha no `.env`:
+   ```env
+   GEMINI_API_KEY=sua_chave_aqui
+   GEMINI_MODEL=gemini-3.5-flash-lite
+   ```
+> **Sem custo / sem chave?** O app sobe normalmente mesmo sem `GEMINI_API_KEY`: todas as abas rápidas (**Hoje**, **Tarefas**, **Compras**, **Estoque** e **Memória**) funcionam 100% localmente sem chamadas de IA.
+
+### 2. Ligar no PC (1 clique ou 1 comando)
+- **Clique duplo** em `rodar.bat` na pasta do projeto e escolha:
+  - `1`: **PC (navegador)** em `http://127.0.0.1:8000`
+  - `2`: **PC + iPhone via HTTPS** (Túnel Cloudflare + QR Code)
+  - `3`: **PC + Janela Flutuante no Windows** (avatar recortado *always-on-top* + chat compacto + voz sintética)
+- **Ou via PowerShell**:
+  ```powershell
+  .\iniciar.ps1 -Modo local       # ou -Modo iphone | -Modo flutuante
+  ```
+
+### Personas e Avatares (`Zico pelado` e `Lule / Painho`)
+- Alterne no seletor do topo da PWA, na janela flutuante ou chamando no chat (ex.: `"Painho, adiciona café na lista"`, `"chama o Zico pelado"`).
+- As imagens ficam em `static/avatars/` (`zico_pelado.png|jpg|webp` e `painho.png|jpg|webp`). Basta substituir os arquivos na pasta e atualizar — o service worker usa *network-first* com versionamento automático.
+
+### 3. Abrir no iPhone via HTTPS (PWA na Tela de Início)
+1. Execute com opção de túnel HTTPS (ou escolha a opção `2` ao abrir `rodar.bat`):
+   ```powershell
+   .\iniciar.ps1 -Modo iphone
+   ```
+   *(Comando manual equivalente do túnel: `.\tools\cloudflared.exe tunnel --url http://127.0.0.1:8000`)*
+2. Escaneie o **QR Code** exibido no terminal com a câmera do iPhone para abrir a URL `https://*.trycloudflare.com`.
+3. Digite o **PIN de acesso** mostrado no terminal (salvo em `APP_PIN` no `.env`).
+4. No Safari do iPhone, toque em **Compartilhar** → **Adicionar à Tela de Início**.
+
+## Segurança por Padrão
+- Em `http://127.0.0.1:8000` (localhost), o acesso é direto quando `REQUIRE_AUTH_LOCAL=false`.
+- Quando acessado via túnel HTTPS (`CF-Connecting-IP` / `X-Forwarded-Proto: https`), a autenticação por **PIN (`APP_PIN`)** é obrigatória com cookie `HttpOnly` + `Secure` e proteção contra força bruta.
+- A IA só pode invocar ferramentas tipadas (Pydantic) registradas em `app/tools.py` — nunca SQL livre ou shell.
+
+## Testes e Validação
+```powershell
+# Suíte completa (unitários, aceitação dos 8 comandos, segurança e restart)
+.\.venv\Scripts\pytest.exe -v
+
+# Teste ponta a ponta em servidor Uvicorn real (modo offline determinístico)
+.\.venv\Scripts\python.exe scripts\verify_e2e.py
+
+# Teste ponta a ponta usando Gemini real (após configurar GEMINI_API_KEY no .env)
+.\.venv\Scripts\python.exe scripts\verify_e2e.py --live-gemini
+```

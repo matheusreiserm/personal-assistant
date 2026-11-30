@@ -1,0 +1,12 @@
+.venv/
+.env
+data/*.db
+data/*.db-wal
+data/*.db-shm
+tools/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+Thumbs.db
