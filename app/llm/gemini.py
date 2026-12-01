@@ -11,7 +11,7 @@ from google.genai import types
 
 from app import services
 from app.config import Settings
-from app.llm.base import ChatTurnResult, LLMProvider, ToolActionRecord
+from app.llm.base import ChatTurnResult, LLMProvider, ToolActionRecord, TurnContext
 from app.tools import ToolExecutor, ToolSpec
 
 
@@ -67,19 +67,24 @@ class GeminiProvider(LLMProvider):
         client: genai.Client,
         contents: list[types.Content],
         config: types.GenerateContentConfig,
-    ) -> Any:
+        primary_model: str | None = None,
+    ) -> tuple[Any, str]:
+        """Gera a resposta e retorna também o nome do modelo que respondeu."""
         candidates = list(
-            dict.fromkeys([self.settings.gemini_model, *self.settings.gemini_fallback_models])
+            dict.fromkeys(
+                [primary_model or self.settings.gemini_model, *self.settings.gemini_fallback_models]
+            )
         )
         attempts = [candidates[0], *candidates] if candidates else ["gemini-3.5-flash-lite"]
         last_exc: Exception | None = None
         for idx, model_name in enumerate(attempts):
             try:
-                return client.models.generate_content(
+                response = client.models.generate_content(
                     model=model_name,
                     contents=contents,
                     config=config,
                 )
+                return response, model_name
             except Exception as exc:
                 last_exc = exc
                 err_txt = str(exc)
@@ -99,6 +104,8 @@ class GeminiProvider(LLMProvider):
         user_message: str,
         history: list[dict[str, Any]],
         executor: ToolExecutor,
+        *,
+        context: TurnContext | None = None,
     ) -> ChatTurnResult:
         if not self.is_configured():
             return ChatTurnResult(
@@ -114,11 +121,12 @@ class GeminiProvider(LLMProvider):
                 ),
             )
 
+        ctx = context or TurnContext()
         client = self._get_client()
         declarations = [_spec_to_declaration(spec) for spec in executor.list_specs()]
         tools = [types.Tool(function_declarations=declarations)]
         config = types.GenerateContentConfig(
-            system_instruction=_build_system_instruction(self.settings),
+            system_instruction=ctx.system_instruction or _build_system_instruction(self.settings),
             tools=tools,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             temperature=0.2,
@@ -139,10 +147,15 @@ class GeminiProvider(LLMProvider):
 
         actions: list[ToolActionRecord] = []
         max_tool_rounds = 5
+        model_used = ""
+        rounds = 0
 
         try:
             for _ in range(max_tool_rounds):
-                response = self._generate_with_fallback(client, contents, config)
+                response, model_used = self._generate_with_fallback(
+                    client, contents, config, primary_model=ctx.model
+                )
+                rounds += 1
                 function_calls = response.function_calls or []
                 if not function_calls:
                     reply_text = (response.text or "").strip()
@@ -152,6 +165,8 @@ class GeminiProvider(LLMProvider):
                         reply=reply_text or "Ação concluída.",
                         configured=True,
                         actions=actions,
+                        model_used=model_used,
+                        rounds=rounds,
                     )
 
                 if response.candidates and response.candidates[0].content:
@@ -184,6 +199,8 @@ class GeminiProvider(LLMProvider):
                 reply=summary_lines or "Concluí as operações solicitadas.",
                 configured=True,
                 actions=actions,
+                model_used=model_used,
+                rounds=rounds,
             )
         except Exception as exc:
             # Nunca vazar a chave da API em mensagens de erro
@@ -195,4 +212,7 @@ class GeminiProvider(LLMProvider):
                 ),
                 configured=True,
                 actions=actions,
+                model_used=model_used,
+                error=safe_msg[:500],
+                rounds=rounds,
             )

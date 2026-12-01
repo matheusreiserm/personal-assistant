@@ -1,4 +1,9 @@
-"""Gerenciamento de conexão SQLite e schema versionado."""
+"""Gerenciamento de conexão SQLite e schema versionado.
+
+O schema nasce de SCHEMA_SQL_V1 (idempotente, roda em toda inicialização) e evolui
+apenas por migrações numeradas em MIGRATIONS. Não edite SCHEMA_SQL_V1 para mudar o
+schema: acrescente uma migração com o próximo número.
+"""
 
 from __future__ import annotations
 
@@ -6,9 +11,9 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
-SCHEMA_VERSION = 2
+Migration = Callable[[sqlite3.Connection], None]
 
 SCHEMA_SQL_V1 = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -114,24 +119,60 @@ def db_session(db_path: Path | str) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def init_db(db_path: Path | str) -> None:
-    """Inicializa o banco SQLite aplicando o schema atualizado de forma idempotente."""
-    with db_session(db_path) as conn:
-        conn.executescript(SCHEMA_SQL_V1)
-        cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(chat_messages)").fetchall()
-        }
-        if "persona_id" not in cols:
-            conn.execute(
-                "ALTER TABLE chat_messages ADD COLUMN persona_id TEXT NOT NULL DEFAULT ''"
-            )
-        existing = conn.execute(
-            "SELECT 1 FROM schema_migrations WHERE version = ?",
-            (SCHEMA_VERSION,),
-        ).fetchone()
-        if not existing:
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
+
+
+def _v2_chat_persona(conn: sqlite3.Connection) -> None:
+    # Bancos criados antes das personas não têm a coluna; nos novos ela já vem no V1.
+    if not _has_column(conn, "chat_messages", "persona_id"):
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN persona_id TEXT NOT NULL DEFAULT ''")
+
+
+# Cada migração roda numa transação própria junto com o registro da versão.
+# Use conn.execute: executescript faz COMMIT implícito e quebraria a atomicidade.
+MIGRATIONS: dict[int, Migration] = {
+    2: _v2_chat_persona,
+}
+
+SCHEMA_VERSION = max(MIGRATIONS)
+
+
+def current_schema_version(conn: sqlite3.Connection) -> int:
+    """Maior versão registrada em schema_migrations (0 se nenhuma)."""
+    row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()
+    return int(row[0])
+
+
+def apply_migrations(
+    conn: sqlite3.Connection,
+    migrations: dict[int, Migration] | None = None,
+) -> list[int]:
+    """Aplica, em ordem, as migrações acima da versão atual e retorna as aplicadas."""
+    steps = MIGRATIONS if migrations is None else migrations
+    if conn.in_transaction:
+        conn.commit()
+    applied: list[int] = []
+    for version in sorted(steps):
+        if version <= current_schema_version(conn):
+            continue
+        conn.execute("BEGIN")
+        try:
+            steps[version](conn)
             conn.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-                (SCHEMA_VERSION, datetime.now(timezone.utc).isoformat()),
+                (version, datetime.now(timezone.utc).isoformat()),
             )
+        except Exception:
+            conn.rollback()
+            raise
+        conn.commit()
+        applied.append(version)
+    return applied
+
+
+def init_db(db_path: Path | str) -> list[int]:
+    """Cria o schema base de forma idempotente e aplica as migrações pendentes."""
+    with db_session(db_path) as conn:
+        conn.executescript(SCHEMA_SQL_V1)
+        return apply_migrations(conn)

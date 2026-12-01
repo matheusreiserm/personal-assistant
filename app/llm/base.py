@@ -29,6 +29,17 @@ class ToolActionRecord:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class TurnContext:
+    """Parâmetros do turno decididos fora do provedor (agente, persona, nível de modelo).
+
+    Campos None mantêm o padrão do provedor.
+    """
+
+    system_instruction: str | None = None
+    model: str | None = None
+
+
 @dataclass(slots=True)
 class ChatTurnResult:
     """Resultado de um turno de chat."""
@@ -36,6 +47,9 @@ class ChatTurnResult:
     reply: str
     configured: bool = True
     actions: list[ToolActionRecord] = field(default_factory=list)
+    model_used: str = ""
+    error: str = ""
+    rounds: int = 0
 
 
 class LLMProvider(ABC):
@@ -51,5 +65,10 @@ class LLMProvider(ABC):
         user_message: str,
         history: list[dict[str, Any]],
         executor: ToolExecutor,
+        *,
+        context: TurnContext | None = None,
     ) -> ChatTurnResult:
-        """Processa a mensagem do usuário executando tools tipadas quando necessário."""
+        """Processa a mensagem do usuário executando tools tipadas quando necessário.
+
+        As tools disponíveis ao modelo são exatamente as do `executor` recebido.
+        """

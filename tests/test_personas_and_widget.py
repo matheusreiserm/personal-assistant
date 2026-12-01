@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app import personas, voice
 from app.config import Settings
-from app.llm.base import ChatTurnResult, LLMProvider
+from app.llm.base import ChatTurnResult, LLMProvider, TurnContext
 from app.llm.fake import FakeLLMProvider
 from app.main import create_app
 from app.tools import ToolExecutor
@@ -32,10 +32,12 @@ class SpyLLMProvider(LLMProvider):
         user_message: str,
         history: list[dict[str, Any]],
         executor: ToolExecutor,
+        *,
+        context: TurnContext | None = None,
     ) -> ChatTurnResult:
         self.call_count += 1
         self.received_messages.append(user_message)
-        return self._delegate.respond(user_message, history, executor)
+        return self._delegate.respond(user_message, history, executor, context=context)
 
 
 def test_avatar_resolution_formats_cache_bust_and_fallback(tmp_path: Path) -> None:

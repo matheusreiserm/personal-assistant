@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from app import services
-from app.llm.base import ChatTurnResult, LLMProvider, ToolActionRecord
+from app.llm.base import ChatTurnResult, LLMProvider, ToolActionRecord, TurnContext
 from app.tools import ToolExecutor
 
 
@@ -79,6 +79,8 @@ class FakeLLMProvider(LLMProvider):
         user_message: str,
         history: list[dict[str, Any]],
         executor: ToolExecutor,
+        *,
+        context: TurnContext | None = None,
     ) -> ChatTurnResult:
         text = user_message.strip()
         norm = services.normalize_text(text)
