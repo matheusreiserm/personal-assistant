@@ -24,7 +24,11 @@ personal-assistant/
 │   ├── schemas.py         # Modelos Pydantic v2 (API + Tool contracts)
 │   ├── services.py        # Regras de negócio, parsing de datas America/Sao_Paulo e SQL parametrizado
 │   ├── tools.py           # Whitelist de 21 tools tipadas + confirmação de exclusão em massa
+│   ├── telemetry.py       # agent_runs/tool_calls, InstrumentedExecutor e log rotativo
 │   ├── main.py            # Factory create_app() e serving dos estáticos da PWA
+│   ├── agents/
+│   │   ├── __init__.py
+│   │   └── orchestrator.py  # Turno de chat: persona -> agente -> provedor -> telemetria
 │   ├── routes/
 │   │   ├── __init__.py
 │   │   ├── api.py         # Endpoints REST (/api/*)
@@ -62,9 +66,10 @@ personal-assistant/
 │   ├── test_security_auth.py
 │   ├── test_personas_and_widget.py
 │   ├── test_migrations.py
-│   └── test_gemini_context.py
+│   ├── test_gemini_context.py
+│   └── test_telemetry.py
 ├── tools/                 # Binário portátil cloudflared.exe (ignorado no Git)
-├── data/                  # Banco SQLite (ignorado no Git)
+├── data/                  # Banco SQLite e logs/assistant.log (ignorados no Git)
 ├── .env.example
 ├── .gitignore
 ├── requirements.txt
@@ -75,12 +80,12 @@ personal-assistant/
 └── README.md
 ```
 
-## 3. Schema SQLite (Versão 2) e Migrações
+## 3. Schema SQLite (Versão 3) e Migrações
 Toda inicialização roda `SCHEMA_SQL_V1` (idempotente, `CREATE ... IF NOT EXISTS`) e depois `apply_migrations()`, que aplica em ordem as entradas de `MIGRATIONS` com número maior que `MAX(version)` em `schema_migrations`. Regras:
 
 - Não edite `SCHEMA_SQL_V1` para mudar o schema; acrescente uma migração com o próximo número (`3`, `4`, …).
 - Cada migração roda numa transação própria (`BEGIN` explícito) junto com o registro da versão; se falhar, nada fica gravado. Use `conn.execute`, nunca `executescript` (ele faz `COMMIT` implícito).
-- `SCHEMA_VERSION` é o maior número em `MIGRATIONS`. A migração 2 adiciona `chat_messages.persona_id` em bancos anteriores às personas.
+- `SCHEMA_VERSION` é o maior número em `MIGRATIONS`. A migração 2 adiciona `chat_messages.persona_id` em bancos anteriores às personas; a 3 cria a telemetria (itens 8 e 9) e as colunas `agent_id` e `is_error` de `chat_messages`.
 
 Tabela de controle `schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`:
 
@@ -89,8 +94,10 @@ Tabela de controle `schema_migrations (version INTEGER PRIMARY KEY, applied_at T
 3. `shopping_items`: `id`, `name`, `name_norm`, `quantity`, `checked` (`0` | `1`), `created_at`, `updated_at`.
 4. `inventory_items`: `id`, `name`, `name_norm`, `location` (`geladeira` | `freezer` | `armario` | `despensa`), `quantity` (REAL), `unit`, `updated_at`, `UNIQUE(name_norm, location)`.
 5. `memories`: `id`, `topic`, `fact`, `search_text`, `created_at`, `updated_at`.
-6. `chat_messages`: `id`, `role` (`user` | `assistant`), `content`, `actions_json`, `persona_id`, `created_at`.
+6. `chat_messages`: `id`, `role` (`user` | `assistant`), `content`, `actions_json`, `persona_id`, `agent_id` (vazio em trocas de persona), `is_error` (`0` | `1`: resposta que não veio do modelo), `created_at`.
 7. `app_preferences`: `key`, `value`, `updated_at` (persiste `active_persona_id`).
+8. `agent_runs`: uma linha por turno que chega ao modelo. `started_at`, `finished_at`, `trigger` (`chat` | `watchdog`), `persona_id`, `agent_id`, `route_reason`, `model_requested` (vazio = padrão do provedor), `model_used`, `status` (`running` | `ok` | `error` | `not_configured`; `running` que não fecha indica turno interrompido), `rounds`, `latency_ms`, `error`, `user_message_id`, `assistant_message_id`.
+9. `tool_calls`: `run_id` (FK com `ON DELETE CASCADE`), `tool`, `args_json` (até 2000 caracteres), `ok`, `summary`, `latency_ms`, `created_at`.
 
 ## 4. Contratos de Ferramentas (Tools Tipadas — 21 Tools)
 O modelo de IA **nunca** executa SQL ou shell; ele aciona apenas ferramentas registradas em `ToolRegistry` e validadas via Pydantic:
@@ -119,3 +126,18 @@ Todas as datas e horários usam `zoneinfo.ZoneInfo("America/Sao_Paulo")` com `tz
 - **Tools**: o modelo recebe exatamente as tools do `executor`. Um `ToolExecutor(settings, registry=subconjunto)` restringe o que pode ser declarado e executado; chamadas fora do registro voltam com `ok=False`.
 - **`TurnContext`** (opcional): `system_instruction` substitui o prompt padrão do provedor e `model` substitui `GEMINI_MODEL` como primeiro modelo da cadeia (os `GEMINI_FALLBACK_MODELS` continuam valendo). Campos `None` mantêm o padrão. Sem `context`, o comportamento é o mesmo de antes.
 - **`ChatTurnResult`**: `reply`, `configured`, `actions` e, para telemetria, `model_used` (modelo que de fato respondeu após o fallback), `rounds` (chamadas ao modelo que tiveram resposta) e `error` (mensagem técnica com a chave mascarada; vazio quando deu certo). Quando `error` está preenchido, `reply` traz o aviso amigável ao usuário.
+- **Histórico**: mensagens seguidas do mesmo papel (ex.: duas do usuário porque a resposta com erro foi omitida) são unidas num único `Content`.
+
+## 8. Orquestração e Observabilidade
+`POST /api/chat` delega a `run_chat_turn()` (`app/agents/orchestrator.py`):
+
+1. Detecta troca de persona ou vocativo. Se a mensagem só troca a persona, responde localmente: sem chamar o modelo e sem abrir execução.
+2. Lê o histórico para o modelo (`get_chat_history(for_llm=True)`), salva a mensagem do usuário e abre uma execução em `agent_runs` com o agente `geral` (único por enquanto, com todas as tools).
+3. Chama o provedor com um `InstrumentedExecutor`, que grava cada chamada em `tool_calls` (argumentos, resultado, tempo) sem mudar o retorno.
+4. Salva a resposta (`is_error=1` quando o status não é `ok`) e fecha a execução com status, modelo, rodadas e tempo. Exceção do provedor fecha a execução como `error` e é repassada.
+
+**Histórico enviado ao modelo** (`for_llm=True`): omite respostas com `is_error=1` e acrescenta a cada resposta do assistente uma linha `[registro]` com as tools do turno e os IDs retornados (ex.: `[registro] add_shopping_items ok: item#1, item#2`), até 5 IDs por ação e 300 caracteres por linha. O prompt base proíbe o modelo de escrever essas linhas, e o orquestrador remove qualquer `[registro]` que apareça numa resposta. A tela (`GET /api/chat`) continua recebendo o texto sem a linha.
+
+**Consulta**: `GET /api/runs?limit=50` (1–200, exige autenticação como o resto de `/api`) devolve as últimas execuções com suas `tool_calls`.
+
+**Log**: `data/logs/assistant.log` (rotativo, 1 MB × 3, pasta ao lado do banco), com apenas metadados: execução, agente, persona, status, modelo, tools, tempos, migrações aplicadas e trocas de modelo no fallback. O texto das mensagens e os argumentos das tools ficam só no SQLite. Falhas ao gravar telemetria vão para o log e não interrompem o turno.

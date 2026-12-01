@@ -129,10 +129,58 @@ def _v2_chat_persona(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_messages ADD COLUMN persona_id TEXT NOT NULL DEFAULT ''")
 
 
+def _v3_telemetry(conn: sqlite3.Connection) -> None:
+    # status 'running' marca execuções interrompidas antes de terminar (ex.: queda do processo)
+    conn.execute(
+        """
+        CREATE TABLE agent_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            trigger TEXT NOT NULL CHECK (trigger IN ('chat', 'watchdog')),
+            persona_id TEXT NOT NULL DEFAULT '',
+            agent_id TEXT NOT NULL DEFAULT '',
+            route_reason TEXT NOT NULL DEFAULT '',
+            model_requested TEXT NOT NULL DEFAULT '',
+            model_used TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'running'
+                CHECK (status IN ('running', 'ok', 'error', 'not_configured')),
+            rounds INTEGER NOT NULL DEFAULT 0,
+            latency_ms INTEGER,
+            error TEXT NOT NULL DEFAULT '',
+            user_message_id INTEGER REFERENCES chat_messages(id) ON DELETE SET NULL,
+            assistant_message_id INTEGER REFERENCES chat_messages(id) ON DELETE SET NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE tool_calls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id INTEGER NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+            tool TEXT NOT NULL,
+            args_json TEXT NOT NULL DEFAULT '{}',
+            ok INTEGER NOT NULL CHECK (ok IN (0, 1)),
+            summary TEXT NOT NULL DEFAULT '',
+            latency_ms INTEGER,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_agent_runs_started ON agent_runs(started_at)")
+    conn.execute("CREATE INDEX idx_tool_calls_run ON tool_calls(run_id)")
+    conn.execute("ALTER TABLE chat_messages ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''")
+    conn.execute(
+        "ALTER TABLE chat_messages ADD COLUMN is_error INTEGER NOT NULL DEFAULT 0 "
+        "CHECK (is_error IN (0, 1))"
+    )
+
+
 # Cada migração roda numa transação própria junto com o registro da versão.
 # Use conn.execute: executescript faz COMMIT implícito e quebraria a atomicidade.
 MIGRATIONS: dict[int, Migration] = {
     2: _v2_chat_persona,
+    3: _v3_telemetry,
 }
 
 SCHEMA_VERSION = max(MIGRATIONS)

@@ -133,17 +133,24 @@ def save_chat_message(
     actions: list[dict[str, Any]] | None = None,
     persona_id: str = "",
     tz: ZoneInfo = DEFAULT_TZ,
+    agent_id: str = "",
+    is_error: bool = False,
 ) -> dict[str, Any]:
-    """Salva uma mensagem de chat no SQLite."""
+    """Salva uma mensagem de chat no SQLite.
+
+    is_error marca respostas que não vieram do modelo (falha ou IA não configurada);
+    elas aparecem na tela, mas não voltam ao modelo como histórico.
+    """
     created_at = now_sp_iso(tz)
     actions_json = json.dumps(actions or [], ensure_ascii=False)
     with db_session(db_path) as conn:
         cur = conn.execute(
             """
-            INSERT INTO chat_messages (role, content, actions_json, persona_id, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO chat_messages
+                (role, content, actions_json, persona_id, agent_id, is_error, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (role, content, actions_json, persona_id, created_at),
+            (role, content, actions_json, persona_id, agent_id, int(is_error), created_at),
         )
         msg_id = cur.lastrowid
         row = conn.execute("SELECT * FROM chat_messages WHERE id = ?", (msg_id,)).fetchone()
@@ -152,13 +159,20 @@ def save_chat_message(
     return data
 
 
-def get_chat_history(db_path: Path | str, limit: int = 30) -> list[dict[str, Any]]:
-    """Retorna as últimas mensagens do chat em ordem cronológica."""
+def get_chat_history(
+    db_path: Path | str, limit: int = 30, for_llm: bool = False
+) -> list[dict[str, Any]]:
+    """Retorna as últimas mensagens do chat em ordem cronológica.
+
+    Com for_llm=True, omite as respostas marcadas como erro e acrescenta às respostas
+    do assistente uma linha [registro] com os IDs das ações executadas naquele turno.
+    """
+    where = "WHERE is_error = 0" if for_llm else ""
     with db_session(db_path) as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT * FROM (
-                SELECT * FROM chat_messages ORDER BY id DESC LIMIT ?
+                SELECT * FROM chat_messages {where} ORDER BY id DESC LIMIT ?
             ) sub ORDER BY id ASC
             """,
             (limit,),
@@ -167,8 +181,70 @@ def get_chat_history(db_path: Path | str, limit: int = 30) -> list[dict[str, Any
     for row in rows:
         item = _row_to_dict(row)
         item["actions"] = json.loads(item.pop("actions_json", "[]"))
+        if for_llm and item["role"] == "assistant":
+            log_line = format_action_log(item["actions"])
+            if log_line:
+                item["content"] = f"{item['content']}\n{log_line}"
         result.append(item)
     return result
+
+
+# --- Linha [registro] do histórico enviado ao modelo ---
+ACTION_LOG_PREFIX = "[registro]"
+ACTION_LOG_MAX_CHARS = 300
+ACTION_LOG_REFS_PER_ACTION = 5
+
+# Chave do payload da tool -> rótulo da referência (task#12, reminder#3...)
+_REF_LABELS = {
+    "tasks": "task",
+    "undated_tasks": "task",
+    "reminders": "reminder",
+    "items": "item",
+    "memories": "memory",
+}
+
+
+def _collect_refs(data: Any, depth: int = 0) -> list[str]:
+    if depth > 2 or not isinstance(data, dict):
+        return []
+    refs: list[str] = []
+    for key, value in data.items():
+        label = _REF_LABELS.get(key, key)
+        if isinstance(value, dict):
+            if "id" in value:
+                refs.append(f"{label}#{value['id']}")
+            else:
+                refs.extend(_collect_refs(value, depth + 1))
+        elif isinstance(value, list):
+            refs.extend(f"{label}#{v['id']}" for v in value if isinstance(v, dict) and "id" in v)
+    return refs
+
+
+def format_action_log(actions: list[dict[str, Any]]) -> str:
+    """Resume as ações de um turno numa linha curta com os IDs retornados pelas tools."""
+    parts: list[str] = []
+    for action in actions:
+        if action.get("requires_confirmation"):
+            status = "pede confirmação"
+        else:
+            status = "ok" if action.get("ok") else "falhou"
+        refs = _collect_refs(action.get("data") or {})
+        shown = ", ".join(refs[:ACTION_LOG_REFS_PER_ACTION])
+        if len(refs) > ACTION_LOG_REFS_PER_ACTION:
+            shown += f" (+{len(refs) - ACTION_LOG_REFS_PER_ACTION})"
+        parts.append(f"{action.get('tool', '?')} {status}" + (f": {shown}" if shown else ""))
+    if not parts:
+        return ""
+    line = f"{ACTION_LOG_PREFIX} " + "; ".join(parts)
+    if len(line) > ACTION_LOG_MAX_CHARS:
+        line = line[: ACTION_LOG_MAX_CHARS - 1] + "…"
+    return line
+
+
+def strip_action_log(text: str) -> str:
+    """Remove linhas [registro] que o modelo tenha repetido na resposta."""
+    kept = [ln for ln in (text or "").splitlines() if not ln.lstrip().startswith(ACTION_LOG_PREFIX)]
+    return "\n".join(kept).strip()
 
 
 # --- Lista de Compras ---

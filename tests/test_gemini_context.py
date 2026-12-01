@@ -89,7 +89,24 @@ def test_without_context_keeps_default_prompt_and_model(settings: Settings) -> N
     assert models.calls[0]["model"] == settings.gemini_model
     assert "assistente pessoal doméstico" in instruction
     assert settings.timezone in instruction
+    assert services.ACTION_LOG_PREFIX in instruction  # regra de não ecoar o [registro]
     assert result.model_used == settings.gemini_model
+
+
+def test_consecutive_same_role_messages_are_merged(settings: Settings) -> None:
+    provider, models = _provider(settings, lambda _m, _n: _text("ok"))
+    history = [
+        {"role": "user", "content": "adiciona arroz"},
+        {"role": "user", "content": "tenta de novo"},  # a resposta com erro foi omitida
+        {"role": "assistant", "content": "Feito."},
+    ]
+
+    provider.respond("e feijão?", history, ToolExecutor(settings))
+
+    contents = models.calls[0]["contents"]
+    assert [c.role for c in contents] == ["user", "model", "user"]
+    assert [p.text for p in contents[0].parts] == ["adiciona arroz", "tenta de novo"]
+    assert [p.text for p in contents[2].parts] == ["e feijão?"]
 
 
 def test_declared_tools_are_exactly_the_executor_registry(settings: Settings) -> None:

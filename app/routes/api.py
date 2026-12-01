@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from app import personas, schemas, services, voice
+from app import personas, schemas, services, telemetry, voice
+from app.agents.orchestrator import run_chat_turn
 from app.auth import (
     SESSION_COOKIE_NAME,
     auth_required_for_request,
@@ -155,62 +156,28 @@ def chat_history(
 
 @router.post("/chat", response_model=schemas.ChatResponse, dependencies=[Depends(require_auth)])
 def chat_send(payload: schemas.ChatRequest, request: Request) -> schemas.ChatResponse:
-    settings = _settings(request)
-    provider = request.app.state.llm_provider
-    executor = request.app.state.tool_executor
-
-    parsed = personas.detect_persona_command(payload.message)
-    if parsed.switched_to:
-        active_id = services.set_active_persona_id(
-            settings.db_path, parsed.switched_to, tz=settings.tzinfo
-        )
-    else:
-        active_id = services.get_active_persona_id(settings.db_path)
-
-    active_persona = personas.serialize_persona(active_id)
-    history = services.get_chat_history(settings.db_path, limit=settings.chat_history_limit)
-    services.save_chat_message(
-        settings.db_path,
-        "user",
+    outcome = run_chat_turn(
+        _settings(request),
+        request.app.state.llm_provider,
+        request.app.state.tool_executor,
         payload.message,
-        persona_id=active_id,
-        tz=settings.tzinfo,
-    )
-
-    if parsed.switch_only:
-        reply = f"Pronto! Agora quem responde por aqui é {active_persona['name']}."
-        services.save_chat_message(
-            settings.db_path,
-            "assistant",
-            reply,
-            actions=[],
-            persona_id=active_id,
-            tz=settings.tzinfo,
-        )
-        return schemas.ChatResponse(
-            reply=reply,
-            configured=provider.is_configured(),
-            actions=[],
-            persona=schemas.PersonaOut(**active_persona),
-        )
-
-    effective_message = parsed.cleaned_message or payload.message
-    result = provider.respond(effective_message, history, executor)
-    actions_dicts = [a.to_dict() for a in result.actions]
-    services.save_chat_message(
-        settings.db_path,
-        "assistant",
-        result.reply,
-        actions=actions_dicts,
-        persona_id=active_id,
-        tz=settings.tzinfo,
     )
     return schemas.ChatResponse(
-        reply=result.reply,
-        configured=result.configured,
-        actions=[schemas.ActionRecordOut(**a) for a in actions_dicts],
-        persona=schemas.PersonaOut(**active_persona),
+        reply=outcome.reply,
+        configured=outcome.configured,
+        actions=[schemas.ActionRecordOut(**a) for a in outcome.actions],
+        persona=schemas.PersonaOut(**outcome.persona),
     )
+
+
+# --- Observabilidade ---
+@router.get("/runs", dependencies=[Depends(require_auth)])
+def runs_list(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, object]:
+    settings = _settings(request)
+    return {"runs": telemetry.list_runs(settings.db_path, limit=limit)}
 
 
 # --- Lista de Compras (100% local, sem IA) ---

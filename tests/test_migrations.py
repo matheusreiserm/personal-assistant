@@ -68,7 +68,7 @@ def test_fresh_database_gets_full_schema_and_latest_version(tmp_path: Path) -> N
         assert EXPECTED_TABLES <= _tables(conn)
 
 
-def test_database_already_at_v2_is_left_untouched(tmp_path: Path) -> None:
+def test_database_at_v2_only_receives_newer_migrations(tmp_path: Path) -> None:
     # Estado do banco real: schema completo e apenas a versão 2 registrada
     db_path = tmp_path / "atual.db"
     with _raw(db_path) as conn:
@@ -81,8 +81,9 @@ def test_database_already_at_v2_is_left_untouched(tmp_path: Path) -> None:
             "VALUES ('user', 'Painho, oi', 'lule', '2026-11-30T22:00:00-03:00')"
         )
 
-    assert db.init_db(db_path) == []
-    assert _versions(db_path) == [2]
+    newer = [v for v in sorted(db.MIGRATIONS) if v > 2]
+    assert db.init_db(db_path) == newer
+    assert _versions(db_path) == [2, *newer]
     with _raw(db_path) as conn:
         assert conn.execute("SELECT persona_id FROM chat_messages").fetchall() == [("lule",)]
 
@@ -92,12 +93,41 @@ def test_pre_persona_database_gains_column_and_keeps_messages(tmp_path: Path) ->
     with _raw(db_path) as conn:
         conn.executescript(LEGACY_CHAT_SQL)
 
-    assert db.init_db(db_path) == [2]
-    assert _versions(db_path) == [1, 2]
+    newer = [v for v in sorted(db.MIGRATIONS) if v > 1]
+    assert db.init_db(db_path) == newer
+    assert _versions(db_path) == [1, *newer]
     with _raw(db_path) as conn:
         rows = conn.execute("SELECT content, persona_id FROM chat_messages").fetchall()
         assert rows == [("oi", "")]
         assert EXPECTED_TABLES <= _tables(conn)
+
+
+def test_v3_adds_telemetry_tables_and_chat_columns(tmp_path: Path) -> None:
+    db_path = tmp_path / "v3.db"
+    with _raw(db_path) as conn:
+        conn.executescript(db.SCHEMA_SQL_V1)
+        conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (2, 'x')")
+        conn.execute(
+            "INSERT INTO chat_messages (role, content, created_at) VALUES ('assistant', 'oi', 'x')"
+        )
+
+    db.init_db(db_path)
+    with _raw(db_path) as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        assert {"agent_runs", "tool_calls"} <= _tables(conn)
+        assert conn.execute("SELECT agent_id, is_error FROM chat_messages").fetchall() == [("", 0)]
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE chat_messages SET is_error = 2")
+        run_id = conn.execute(
+            "INSERT INTO agent_runs (started_at, trigger) VALUES ('x', 'chat')"
+        ).lastrowid
+        assert conn.execute("SELECT status FROM agent_runs").fetchone() == ("running",)
+        conn.execute(
+            "INSERT INTO tool_calls (run_id, tool, ok, created_at) VALUES (?, 't', 1, 'x')",
+            (run_id,),
+        )
+        conn.execute("DELETE FROM agent_runs WHERE id = ?", (run_id,))
+        assert conn.execute("SELECT COUNT(*) FROM tool_calls").fetchone() == (0,)
 
 
 def test_init_db_is_idempotent(tmp_path: Path) -> None:
@@ -112,23 +142,25 @@ def test_init_db_is_idempotent(tmp_path: Path) -> None:
 def test_new_migrations_apply_in_order_after_current_version(tmp_path: Path) -> None:
     db_path = tmp_path / "evolucao.db"
     db.init_db(db_path)
+    first, second = db.SCHEMA_VERSION + 1, db.SCHEMA_VERSION + 2
     calls: list[int] = []
 
-    def v4(conn: sqlite3.Connection) -> None:
-        calls.append(4)
+    def add_column(conn: sqlite3.Connection) -> None:
+        calls.append(second)
         conn.execute("ALTER TABLE extra ADD COLUMN nota TEXT NOT NULL DEFAULT ''")
 
-    def v3(conn: sqlite3.Connection) -> None:
-        calls.append(3)
+    def create_table(conn: sqlite3.Connection) -> None:
+        calls.append(first)
         conn.execute("CREATE TABLE extra (id INTEGER PRIMARY KEY)")
 
-    steps = {**db.MIGRATIONS, 4: v4, 3: v3}
+    # Inseridas fora de ordem de propósito: o executor ordena pelo número
+    steps = {**db.MIGRATIONS, second: add_column, first: create_table}
     with db.db_session(db_path) as conn:
-        assert db.apply_migrations(conn, steps) == [3, 4]
+        assert db.apply_migrations(conn, steps) == [first, second]
         assert db.apply_migrations(conn, steps) == []
-        assert db.current_schema_version(conn) == 4
+        assert db.current_schema_version(conn) == second
         cols = [r[1] for r in conn.execute("PRAGMA table_info(extra)")]
-    assert calls == [3, 4]
+    assert calls == [first, second]
     assert cols == ["id", "nota"]
 
 
@@ -136,12 +168,12 @@ def test_failed_migration_rolls_back_and_is_not_recorded(tmp_path: Path) -> None
     db_path = tmp_path / "falha.db"
     db.init_db(db_path)
 
-    def v3_quebrada(conn: sqlite3.Connection) -> None:
+    def quebrada(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE TABLE meio_caminho (id INTEGER PRIMARY KEY)")
         raise RuntimeError("falha simulada")
 
     with db.db_session(db_path) as conn:
         with pytest.raises(RuntimeError, match="falha simulada"):
-            db.apply_migrations(conn, {**db.MIGRATIONS, 3: v3_quebrada})
+            db.apply_migrations(conn, {**db.MIGRATIONS, db.SCHEMA_VERSION + 1: quebrada})
         assert "meio_caminho" not in _tables(conn)
         assert db.current_schema_version(conn) == db.SCHEMA_VERSION

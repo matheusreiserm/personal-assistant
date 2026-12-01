@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import telemetry
 from app.auth import RateLimiter
 from app.config import BASE_DIR, Settings
 from app.db import init_db
@@ -33,7 +33,10 @@ def create_app(
     """Cria e inicializa a aplicação FastAPI + SQLite + PWA."""
     resolved_settings = settings or Settings.from_env()
     resolved_settings.ensure_runtime_pin()
-    init_db(resolved_settings.db_path)
+    applied = init_db(resolved_settings.db_path)
+    telemetry.setup_logging(resolved_settings.log_dir)
+    if applied:
+        telemetry.logger.info("migrações aplicadas: %s", applied)
 
     app = FastAPI(title="Assistente Pessoal MVP", version="1.0.0")
     app.state.settings = resolved_settings

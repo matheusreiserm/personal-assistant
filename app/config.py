@@ -41,6 +41,11 @@ class Settings:
         """Retorna o ZoneInfo configurado (padrão America/Sao_Paulo)."""
         return ZoneInfo(self.timezone)
 
+    @property
+    def log_dir(self) -> Path:
+        """Pasta do log rotativo, ao lado do banco (data/logs no uso normal)."""
+        return self.db_path.parent / "logs"
+
     def is_gemini_configured(self) -> bool:
         """Indica se há uma chave Gemini preenchida e não vazia."""
         key = (self.gemini_api_key or "").strip()
