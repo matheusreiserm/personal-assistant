@@ -63,10 +63,15 @@ Para habilitar o chat com linguagem natural usando o **Gemini API (tier gratuito
 Na pasta do projeto, execute `rodar.bat` para a primeira instalação. Para atualizar uma instalação existente, feche o servidor, atualize o repositório e execute no PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (Get-Command uv -ErrorAction SilentlyContinue) {
+    uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt
+} else {
+    .\.venv\Scripts\python.exe -m ensurepip --upgrade
+    if ($LASTEXITCODE -eq 0) { .\.venv\Scripts\python.exe -m pip install -r requirements.txt }
+}
 ```
 
-Copie as linhas `FISH_*` de `.env.example` para o seu `.env` local. Gere a chave no [painel do Fish Audio](https://fish.audio/app/api-keys/) e preencha `FISH_API_KEY` somente no servidor. O padrão `FISH_MODEL=s2.1-pro-free` usa o modelo gratuito. Para usar saldo pago, escolha `s2.1-pro`.
+Abra o mesmo `.env` local que contém `GEMINI_API_KEY` e acrescente as linhas `FISH_*` de `.env.example`. Para testar com Lula, basta preencher `FISH_API_KEY` com a chave completa, sem o prefixo `Bearer`. Gere a chave no [painel do Fish Audio](https://fish.audio/app/api-keys/) e preencha `FISH_API_KEY` somente no servidor. O padrão `FISH_MODEL=s2.1-pro-free` usa o modelo gratuito. Para usar saldo pago, escolha `s2.1-pro`.
 
 Para trocar uma voz, abra seu perfil na [biblioteca do Fish Audio](https://fish.audio/discovery/), copie o identificador de 32 caracteres hexadecimais da URL do perfil e preencha `FISH_LULA_ID` ou `FISH_ZICO_ID`. O perfil Lula já tem ID padrão. Zico depende de um ID válido. Reinicie o assistente após editar o arquivo.
 
