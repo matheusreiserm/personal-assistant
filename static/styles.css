@@ -405,7 +405,7 @@ input:focus, select:focus {
 
 .bottom-nav {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding: 6px 4px calc(6px + var(--safe-bottom));
@@ -454,3 +454,7 @@ input:focus, select:focus {
 .pin-card h1 { margin: 0; font-size: 1.25rem; }
 .pin-card p { margin: 0; color: var(--muted); font-size: 0.9rem; }
 .error-text { color: #fca5a5; font-size: 0.85rem; }
+
+#reader-form { display: grid; gap: .8rem; }
+#reader-form textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; }
+#reader-player { max-width: 100%; }

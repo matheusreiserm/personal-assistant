@@ -9,3 +9,4 @@ pillow
 edge-tts
 pytest
 httpx
+imageio-ffmpeg>=0.6,<1

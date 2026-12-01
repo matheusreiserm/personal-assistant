@@ -57,3 +57,17 @@ Para habilitar o chat com linguagem natural usando o **Gemini API (tier gratuito
 # Teste ponta a ponta usando Gemini real (após configurar GEMINI_API_KEY no .env)
 .\.venv\Scripts\python.exe scripts\verify_e2e.py --live-gemini
 ```
+
+## Leitor Fish Audio no PC e iPhone
+
+Na pasta do projeto, execute `rodar.bat` para a primeira instalação. Para atualizar uma instalação existente, feche o servidor, atualize o repositório e execute no PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Copie as linhas `FISH_*` de `.env.example` para o seu `.env` local. Gere a chave no [painel do Fish Audio](https://fish.audio/app/api-keys/) e preencha `FISH_API_KEY` somente no servidor. O padrão `FISH_MODEL=s2.1-pro-free` usa o modelo gratuito. Para usar saldo pago, escolha `s2.1-pro`.
+
+Para trocar uma voz, abra seu perfil na [biblioteca do Fish Audio](https://fish.audio/discovery/), copie o identificador de 32 caracteres hexadecimais da URL do perfil e preencha `FISH_LULA_ID` ou `FISH_ZICO_ID`. O perfil Lula já tem ID padrão. Zico depende de um ID válido. Reinicie o assistente após editar o arquivo.
+
+Abra **Leitor**, cole o texto em pt-BR, escolha voz, velocidade (0,5 a 2) e formato, e toque em **Gerar áudio**. A API infere o idioma pelo texto e pela voz. O servidor envia cada trecho ao Fish Audio e o navegador reúne os trechos em um único MP3 ou WAV para ouvir e baixar. O texto vai ao provedor externo quando você aciona a geração. Mantenha a aba aberta até o player aparecer.

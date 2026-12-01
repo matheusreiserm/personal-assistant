@@ -93,6 +93,19 @@
 
       <!-- Aba Memória -->
       <section id="view-memory" class="tab-view"></section>
+      <section id="view-reader" class="tab-view">
+        <form id="reader-form">
+          <h2>Leitor de textos</h2>
+          <label>Texto em português brasileiro<textarea name="text" required rows="7" maxlength="40000"></textarea></label>
+          <label>Voz <select name="voice"><option value="lula">Lula</option><option value="zico">Zico</option></select></label>
+          <label>Velocidade <input name="speed" type="number" min="0.5" max="2" step="0.05" value="1" required></label>
+          <label>Formato <select name="format"><option>mp3</option><option>wav</option></select></label>
+          <button class="btn-primary">Gerar áudio</button>
+        </form>
+        <p id="reader-status" role="status"></p>
+        <audio id="reader-player" controls hidden></audio>
+        <a id="reader-download" hidden>Baixar áudio</a>
+      </section>
     </main>
 
     <nav class="bottom-nav" aria-label="Navegação principal">
@@ -114,9 +127,11 @@
       <button type="button" class="nav-btn" data-tab="memory">
         <span class="nav-ico">🧠</span><span>Memória</span>
       </button>
+      <button type="button" class="nav-btn" data-tab="reader"><span class="nav-ico">🎧</span><span>Leitor</span></button>
     </nav>
   </div>
 
   <script type="module" src="/js/app.js"></script>
+<script type="module" src="/js/reader.js"></script>
 </body>
 </html>

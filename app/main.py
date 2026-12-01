@@ -14,6 +14,7 @@ from app.config import BASE_DIR, Settings
 from app.db import init_db
 from app.llm import FakeLLMProvider, GeminiProvider, LLMProvider
 from app.routes.api import router as api_router
+from app.routes.reader import router as reader_router
 from app.tools import ToolExecutor
 
 STATIC_DIR = BASE_DIR / "static"
@@ -41,6 +42,7 @@ def create_app(
     app.state.llm_provider = llm_provider or _select_default_provider(resolved_settings)
 
     app.include_router(api_router)
+    app.include_router(reader_router)
 
     @app.get("/", include_in_schema=False)
     def serve_index() -> FileResponse:
