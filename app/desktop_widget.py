@@ -577,8 +577,11 @@ class FloatingAssistantApp:
 
                 self.root.after(0, ui_update)
             except Exception as exc:
+                # exc deixa de existir ao fim do except; o callback roda depois
+                err_text = str(exc)[:140]
+
                 def ui_err() -> None:
-                    self._append_chat_line("Erro", str(exc)[:140], tag="meta")
+                    self._append_chat_line("Erro", err_text, tag="meta")
                     self._busy = False
                     self.send_btn.configure(state="normal", text="Enviar")
 
