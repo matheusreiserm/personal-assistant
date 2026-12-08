@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from app import services
-from app.llm.base import ChatTurnResult, LLMProvider, ToolActionRecord
+from app.llm.base import ChatTurnResult, LLMProvider, ToolActionRecord, TurnContext
 from app.tools import ToolExecutor
 
 
@@ -79,22 +79,20 @@ class FakeLLMProvider(LLMProvider):
         user_message: str,
         history: list[dict[str, Any]],
         executor: ToolExecutor,
+        *,
+        context: TurnContext | None = None,
     ) -> ChatTurnResult:
         text = user_message.strip()
         norm = services.normalize_text(text)
 
-        # 1. Limpar lista de compras (teste de confirmação em massa)
+        # 1. Limpar lista de compras (teste de confirmação em massa). Simula um modelo
+        # que tenta confirmar sozinho: o executor ignora e guarda a ação como pendência.
         if "limpa" in norm and "compra" in norm:
             confirmed = "confirmo" in norm or "pode limpar" in norm
             out = executor.execute(
                 "clear_shopping_list", {"only_checked": False, "confirmed": confirmed}
             )
             rec = _record_from_outcome("clear_shopping_list", out)
-            if rec.requires_confirmation:
-                return ChatTurnResult(
-                    reply=f"{rec.summary} Responda 'confirmo limpar compras' para prosseguir.",
-                    actions=[rec],
-                )
             return ChatTurnResult(reply=rec.summary, actions=[rec])
 
         # 2. Adicionar à lista de compras

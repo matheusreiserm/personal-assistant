@@ -144,6 +144,54 @@ function appendMessage(container, msg, explicitPersona = null) {
   container.scrollTop = container.scrollHeight;
 }
 
+function removePendingBoxes(container) {
+  container.querySelectorAll('.pending-row').forEach((node) => node.remove());
+}
+
+// Ação que só roda com o OK do usuário (a IA nunca confirma sozinha)
+function appendPendingBox(container, pending, onDataChanged) {
+  if (!pending || pending.status !== 'pending') return;
+  removePendingBoxes(container);
+  const row = document.createElement('div');
+  row.className = 'msg-row assistant pending-row';
+  const boxEl = document.createElement('div');
+  boxEl.className = 'pending-box';
+  const text = document.createElement('div');
+  text.textContent = `Aguardando sua confirmação: ${pending.summary}`;
+  const actions = document.createElement('div');
+  actions.className = 'pending-actions';
+  const confirmBtn = document.createElement('button');
+  confirmBtn.type = 'button';
+  confirmBtn.className = 'btn-small btn-primary';
+  confirmBtn.textContent = 'Confirmar';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn-small btn-secondary';
+  cancelBtn.textContent = 'Cancelar';
+  actions.append(confirmBtn, cancelBtn);
+  boxEl.append(text, actions);
+  row.appendChild(boxEl);
+  container.appendChild(row);
+  container.scrollTop = container.scrollHeight;
+
+  async function resolve(call) {
+    confirmBtn.disabled = true;
+    cancelBtn.disabled = true;
+    try {
+      const res = await call(pending.id);
+      row.remove();
+      appendMessage(container, { role: 'assistant', content: res.reply, actions: res.actions || [] });
+      speakReply(res.reply, state.activePersona, false);
+      if ((res.actions || []).length && onDataChanged) onDataChanged();
+    } catch (err) {
+      text.textContent = err.message;
+      actions.remove();
+    }
+  }
+  confirmBtn.onclick = () => resolve(api.confirmPending);
+  cancelBtn.onclick = () => resolve(api.cancelPending);
+}
+
 export async function loadChat(onAuthError, onPersonaSync) {
   const box = document.getElementById('chat-messages');
   const banner = document.getElementById('gemini-banner');
@@ -164,6 +212,7 @@ export async function loadChat(onAuthError, onPersonaSync) {
     } else {
       for (const m of data.messages) appendMessage(box, m);
     }
+    appendPendingBox(box, data.pending_action, null);
   } catch (err) {
     if (err.name === 'AuthRequiredError' || err.message.includes('Autenticação')) {
       onAuthError();
@@ -182,6 +231,8 @@ export function initChat(onAuthError, onDataChanged, onPersonaSync) {
     const clean = text.trim();
     if (!clean) return;
     unlockAudio();
+    // Qualquer mensagem nova resolve ou cancela a pendência no servidor
+    removePendingBoxes(box);
     appendMessage(box, { role: 'user', content: clean, actions: [] });
     input.value = '';
     sendBtn.disabled = true;
@@ -199,6 +250,7 @@ export function initChat(onAuthError, onDataChanged, onPersonaSync) {
         replyPersona
       );
       speakReply(res.reply, replyPersona, false);
+      appendPendingBox(box, res.pending_action, onDataChanged);
       if ((res.actions || []).length > 0 && onDataChanged) {
         onDataChanged();
       }

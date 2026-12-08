@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -31,6 +32,23 @@ COMMANDS = [
     "Guarda que a saída para a praia X é a saída 12.",
     "Qual era a saída que eu te falei?",
 ]
+
+
+def _remove_tree(path: Path, attempts: int = 40) -> None:
+    """Apaga a pasta temporária tolerando arquivos ainda presos.
+
+    No Windows, o python.exe do venv é um lançador: wait() volta quando ele sai, mas o
+    interpretador filho ainda pode segurar o data/logs/assistant.log por alguns instantes.
+    """
+    for _ in range(attempts):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.25)
+    shutil.rmtree(path)
 
 
 def _free_port() -> int:
@@ -94,7 +112,8 @@ def main() -> int:
     args = parser.parse_args()
 
     pin = "456789"
-    with tempfile.TemporaryDirectory() as tmp:
+    tmp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    with tmp_dir as tmp:
         db_path = Path(tmp) / "e2e_real.db"
         port1 = _free_port()
         print(f"[1/4] Subindo Uvicorn real na porta {port1} (banco: {db_path.name})...")
@@ -177,6 +196,7 @@ def main() -> int:
                     "/js/chat.js",
                     "/js/tabs.js",
                     "/js/state.js",
+                    "/js/alerts.js",
                 ]:
                     sr = client2.get(path)
                     assert sr.status_code == 200, f"Static {path} retornou {sr.status_code}"
@@ -184,6 +204,7 @@ def main() -> int:
         finally:
             proc2.terminate()
             proc2.wait(timeout=10)
+    _remove_tree(Path(tmp_dir.name))
 
     print("E2E REAL COMPLETO: SUCESSO")
     return 0

@@ -1,4 +1,9 @@
-"""Gerenciamento de conexão SQLite e schema versionado."""
+"""Gerenciamento de conexão SQLite e schema versionado.
+
+O schema nasce de SCHEMA_SQL_V1 (idempotente, roda em toda inicialização) e evolui
+apenas por migrações numeradas em MIGRATIONS. Não edite SCHEMA_SQL_V1 para mudar o
+schema: acrescente uma migração com o próximo número.
+"""
 
 from __future__ import annotations
 
@@ -6,9 +11,9 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
-SCHEMA_VERSION = 2
+Migration = Callable[[sqlite3.Connection], None]
 
 SCHEMA_SQL_V1 = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -114,24 +119,154 @@ def db_session(db_path: Path | str) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def init_db(db_path: Path | str) -> None:
-    """Inicializa o banco SQLite aplicando o schema atualizado de forma idempotente."""
-    with db_session(db_path) as conn:
-        conn.executescript(SCHEMA_SQL_V1)
-        cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(chat_messages)").fetchall()
-        }
-        if "persona_id" not in cols:
-            conn.execute(
-                "ALTER TABLE chat_messages ADD COLUMN persona_id TEXT NOT NULL DEFAULT ''"
-            )
-        existing = conn.execute(
-            "SELECT 1 FROM schema_migrations WHERE version = ?",
-            (SCHEMA_VERSION,),
-        ).fetchone()
-        if not existing:
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
+
+
+def _v2_chat_persona(conn: sqlite3.Connection) -> None:
+    # Bancos criados antes das personas não têm a coluna; nos novos ela já vem no V1.
+    if not _has_column(conn, "chat_messages", "persona_id"):
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN persona_id TEXT NOT NULL DEFAULT ''")
+
+
+def _v3_telemetry(conn: sqlite3.Connection) -> None:
+    # status 'running' marca execuções interrompidas antes de terminar (ex.: queda do processo)
+    conn.execute(
+        """
+        CREATE TABLE agent_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            trigger TEXT NOT NULL CHECK (trigger IN ('chat', 'watchdog')),
+            persona_id TEXT NOT NULL DEFAULT '',
+            agent_id TEXT NOT NULL DEFAULT '',
+            route_reason TEXT NOT NULL DEFAULT '',
+            model_requested TEXT NOT NULL DEFAULT '',
+            model_used TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'running'
+                CHECK (status IN ('running', 'ok', 'error', 'not_configured')),
+            rounds INTEGER NOT NULL DEFAULT 0,
+            latency_ms INTEGER,
+            error TEXT NOT NULL DEFAULT '',
+            user_message_id INTEGER REFERENCES chat_messages(id) ON DELETE SET NULL,
+            assistant_message_id INTEGER REFERENCES chat_messages(id) ON DELETE SET NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE tool_calls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id INTEGER NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+            tool TEXT NOT NULL,
+            args_json TEXT NOT NULL DEFAULT '{}',
+            ok INTEGER NOT NULL CHECK (ok IN (0, 1)),
+            summary TEXT NOT NULL DEFAULT '',
+            latency_ms INTEGER,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_agent_runs_started ON agent_runs(started_at)")
+    conn.execute("CREATE INDEX idx_tool_calls_run ON tool_calls(run_id)")
+    conn.execute("ALTER TABLE chat_messages ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''")
+    conn.execute(
+        "ALTER TABLE chat_messages ADD COLUMN is_error INTEGER NOT NULL DEFAULT 0 "
+        "CHECK (is_error IN (0, 1))"
+    )
+
+
+def _v4_alerts_and_confirmations(conn: sqlite3.Connection) -> None:
+    # dedupe_key única torna o vigia idempotente (ex.: reminder:{id}:{remind_at}).
+    # Ao reagendar, o alerta fechado recebe sufixo na chave para liberá-la.
+    conn.execute(
+        """
+        CREATE TABLE alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule TEXT NOT NULL
+                CHECK (rule IN ('reminder_due', 'tasks_overdue', 'daily_digest', 'health')),
+            dedupe_key TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            ref_type TEXT,
+            ref_id INTEGER,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'acked', 'dismissed', 'snoozed')),
+            created_at TEXT NOT NULL,
+            closed_at TEXT
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_alerts_status ON alerts(status, id)")
+    conn.execute("CREATE INDEX idx_alerts_ref ON alerts(ref_type, ref_id, status)")
+    # Ações que só o usuário pode confirmar; o modelo apenas as propõe
+    conn.execute(
+        """
+        CREATE TABLE pending_actions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tool TEXT NOT NULL,
+            args_json TEXT NOT NULL DEFAULT '{}',
+            summary TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'confirmed', 'cancelled', 'expired')),
+            resolution TEXT NOT NULL DEFAULT '',
+            result_summary TEXT NOT NULL DEFAULT '',
+            run_id INTEGER REFERENCES agent_runs(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            resolved_at TEXT
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_pending_actions_status ON pending_actions(status, id)")
+
+
+# Cada migração roda numa transação própria junto com o registro da versão.
+# Use conn.execute: executescript faz COMMIT implícito e quebraria a atomicidade.
+MIGRATIONS: dict[int, Migration] = {
+    2: _v2_chat_persona,
+    3: _v3_telemetry,
+    4: _v4_alerts_and_confirmations,
+}
+
+SCHEMA_VERSION = max(MIGRATIONS)
+
+
+def current_schema_version(conn: sqlite3.Connection) -> int:
+    """Maior versão registrada em schema_migrations (0 se nenhuma)."""
+    row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()
+    return int(row[0])
+
+
+def apply_migrations(
+    conn: sqlite3.Connection,
+    migrations: dict[int, Migration] | None = None,
+) -> list[int]:
+    """Aplica, em ordem, as migrações acima da versão atual e retorna as aplicadas."""
+    steps = MIGRATIONS if migrations is None else migrations
+    if conn.in_transaction:
+        conn.commit()
+    applied: list[int] = []
+    for version in sorted(steps):
+        if version <= current_schema_version(conn):
+            continue
+        conn.execute("BEGIN")
+        try:
+            steps[version](conn)
             conn.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-                (SCHEMA_VERSION, datetime.now(timezone.utc).isoformat()),
+                (version, datetime.now(timezone.utc).isoformat()),
             )
+        except Exception:
+            conn.rollback()
+            raise
+        conn.commit()
+        applied.append(version)
+    return applied
+
+
+def init_db(db_path: Path | str) -> list[int]:
+    """Cria o schema base de forma idempotente e aplica as migrações pendentes."""
+    with db_session(db_path) as conn:
+        conn.executescript(SCHEMA_SQL_V1)
+        return apply_migrations(conn)

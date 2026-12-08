@@ -25,6 +25,15 @@ BG_INPUT = "#1e293b"
 ACCENT = "#10b981"
 TEXT_MAIN = "#f8fafc"
 TEXT_MUTED = "#94a3b8"
+WARN = "#f59e0b"
+WARN_TEXT = "#1c1300"
+ALERT_BG = "#3b2a06"
+ALERT_TEXT = "#fde68a"
+
+ALERT_POLL_MS = 30_000
+# Saúde não é falada: aparece só no cartão
+SPOKEN_ALERT_RULES = {"reminder_due", "tasks_overdue", "daily_digest"}
+SNOOZE_OPTIONS = (("10min", "10 min"), ("1h", "1 h"), ("amanha_9h", "Amanhã 9h"))
 
 DEFAULT_AVATAR_HEIGHT = 200
 MIN_AVATAR_HEIGHT = 100
@@ -123,6 +132,9 @@ class FloatingAssistantApp:
         self._dragged = False
         self._cutout_cache: dict[tuple[str, int, int], ImageTk.PhotoImage] = {}
         self._circle_cache: dict[tuple[str, int], ImageTk.PhotoImage] = {}
+        self.pending_alerts: list[dict[str, Any]] = []
+        # Alertas já anunciados (texto e voz), para não repetir entre consultas
+        self._announced_alerts: set[int] = set()
 
         self.root = tk.Tk()
         self.root.title("Assistente Pessoal")
@@ -147,6 +159,7 @@ class FloatingAssistantApp:
         if not self.smoke_test:
             self._async_sync_state(load_history=True)
             self.root.after(3000, self._poll_persona_loop)
+            self.root.after(1500, self._poll_alerts_loop)
         else:
             self.root.after(120, self._run_smoke_assertions)
 
@@ -376,6 +389,37 @@ class FloatingAssistantApp:
         )
         self.voice_btn.pack(side="right")
 
+        # Cartão do alerta mais antigo; empacotado só quando há alerta pendente
+        self.alert_frame = tk.Frame(
+            self.expanded_frame,
+            bg=ALERT_BG,
+            padx=10,
+            pady=6,
+            highlightbackground=WARN,
+            highlightthickness=1,
+        )
+        self.alert_title_lbl = tk.Label(
+            self.alert_frame,
+            bg=ALERT_BG,
+            fg=ALERT_TEXT,
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+            justify="left",
+        )
+        self.alert_title_lbl.pack(fill="x")
+        self.alert_msg_lbl = tk.Label(
+            self.alert_frame,
+            bg=ALERT_BG,
+            fg=ALERT_TEXT,
+            font=("Segoe UI", 9),
+            anchor="w",
+            justify="left",
+            wraplength=310,
+        )
+        self.alert_msg_lbl.pack(fill="x", pady=(2, 4))
+        self.alert_btns = tk.Frame(self.alert_frame, bg=ALERT_BG)
+        self.alert_btns.pack(fill="x")
+
         self.chat_text = tk.Text(
             self.expanded_frame,
             bg=BG_CARD,
@@ -495,7 +539,7 @@ class FloatingAssistantApp:
         cir = self._get_circle(pid)
         self.avatar_lbl.configure(image=cut)
         self.avatar_lbl.image = cut
-        self.badge_lbl.configure(text=p.name)
+        self._refresh_badge()
         self.exp_avatar_lbl.configure(image=cir)
         self.exp_avatar_lbl.image = cir
         self.exp_name_lbl.configure(text=p.name)
@@ -577,8 +621,11 @@ class FloatingAssistantApp:
 
                 self.root.after(0, ui_update)
             except Exception as exc:
+                # exc deixa de existir ao fim do except; o callback roda depois
+                err_text = str(exc)[:140]
+
                 def ui_err() -> None:
-                    self._append_chat_line("Erro", str(exc)[:140], tag="meta")
+                    self._append_chat_line("Erro", err_text, tag="meta")
                     self._busy = False
                     self.send_btn.configure(state="normal", text="Enviar")
 
@@ -633,6 +680,118 @@ class FloatingAssistantApp:
         self._async_sync_state(load_history=False)
         self.root.after(3000, self._poll_persona_loop)
 
+    # --- Alertas do vigia ---
+    def _refresh_badge(self) -> None:
+        """Selo do avatar recolhido: nome da persona ou aviso de alertas pendentes."""
+        count = len(self.pending_alerts)
+        if count:
+            label = f"⏰ {count} alerta" + ("s" if count > 1 else "")
+            self.badge_lbl.configure(text=label, bg=WARN, fg=WARN_TEXT)
+        else:
+            name = PERSONAS[self.active_persona_id].name
+            self.badge_lbl.configure(text=name, bg=BG_CARD, fg=ACCENT)
+
+    def _alert_button(self, text: str, command: Any, primary: bool = False) -> None:
+        tk.Button(
+            self.alert_btns,
+            text=text,
+            command=command,
+            bg=ACCENT if primary else BG_INPUT,
+            fg="#052e16" if primary else TEXT_MAIN,
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=6,
+            pady=2,
+            cursor="hand2",
+        ).pack(side="left", padx=(0, 4))
+
+    def _render_alert_card(self) -> None:
+        for child in self.alert_btns.winfo_children():
+            child.destroy()
+        if not self.pending_alerts:
+            self.alert_frame.pack_forget()
+            return
+        alert = self.pending_alerts[0]
+        extra = len(self.pending_alerts) - 1
+        title = f"⏰ {alert.get('title', 'Alerta')}" + (f"  (+{extra})" if extra > 0 else "")
+        self.alert_title_lbl.configure(text=title)
+        self.alert_msg_lbl.configure(text=alert.get("message", ""))
+        alert_id = int(alert["id"])
+        if alert.get("rule") == "reminder_due":
+            for preset, label in SNOOZE_OPTIONS:
+                self._alert_button(label, lambda p=preset: self._alert_action(alert_id, "snooze", p))
+            self._alert_button("Feito", lambda: self._alert_action(alert_id, "ack"), primary=True)
+        else:
+            self._alert_button("OK", lambda: self._alert_action(alert_id, "ack"), primary=True)
+        if not self.alert_frame.winfo_manager():
+            self.alert_frame.pack(fill="x", padx=10, pady=(0, 6), before=self.chat_text)
+
+    def _apply_alerts(self, alerts: list[dict[str, Any]]) -> None:
+        """Atualiza cartão e selo; anuncia (texto e voz) só os alertas ainda não anunciados."""
+        self.pending_alerts = alerts
+        fresh = [a for a in alerts if a.get("id") not in self._announced_alerts]
+        for alert in fresh:
+            self._announced_alerts.add(alert["id"])
+            self._append_chat_line(
+                f"⏰ {alert.get('title', 'Alerta')}", alert.get("message", ""), tag="meta"
+            )
+        spoken = [a for a in fresh if a.get("rule") in SPOKEN_ALERT_RULES]
+        if spoken and self.voice_enabled:
+            self.speaker.speak(
+                " ".join(f"{a['title']}. {a['message']}" for a in spoken),
+                persona_id=self.active_persona_id,
+            )
+        self._render_alert_card()
+        self._refresh_badge()
+        if not self.expanded:
+            self._fit_collapsed_geometry()
+
+    def _fetch_alerts(self) -> None:
+        def worker() -> None:
+            try:
+                r = httpx.get(f"{self.base_url}/api/alerts", headers=self.headers, timeout=5.0)
+                if r.status_code != 200:
+                    return
+                alerts = r.json().get("alerts") or []
+            except Exception:
+                return
+
+            def ui_apply() -> None:
+                self._apply_alerts(alerts)
+
+            self.root.after(0, ui_apply)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _poll_alerts_loop(self) -> None:
+        self._fetch_alerts()
+        self.root.after(ALERT_POLL_MS, self._poll_alerts_loop)
+
+    def _alert_action(self, alert_id: int, kind: str, preset: str | None = None) -> None:
+        # Some com o cartão na hora; a consulta seguinte confirma o estado no servidor
+        self._apply_alerts([a for a in self.pending_alerts if a.get("id") != alert_id])
+
+        def worker() -> None:
+            try:
+                if kind == "snooze":
+                    httpx.post(
+                        f"{self.base_url}/api/alerts/{alert_id}/snooze",
+                        json={"preset": preset},
+                        headers=self.headers,
+                        timeout=5.0,
+                    )
+                else:
+                    httpx.post(
+                        f"{self.base_url}/api/alerts/{alert_id}/ack",
+                        headers=self.headers,
+                        timeout=5.0,
+                    )
+            except Exception:
+                pass
+            self._fetch_alerts()
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _run_smoke_assertions(self) -> None:
         self.set_active_persona("lule")
         self._show_expanded()
@@ -647,6 +806,18 @@ class FloatingAssistantApp:
         assert self.avatar_height == before_h + 48
         self._change_avatar_size(-48)
         assert self.avatar_height == before_h
+
+        alert = {"id": 1, "rule": "reminder_due", "title": "Lembrete", "message": "Teste do vigia"}
+        self._apply_alerts([alert])
+        self._apply_alerts([alert])  # segunda consulta não anuncia de novo
+        self.root.update_idletasks()
+        assert self.alert_frame.winfo_manager() == "pack", "Cartão de alerta não apareceu"
+        assert self.badge_lbl.cget("text").startswith("⏰"), "Selo não indicou o alerta"
+        assert len(self.alert_btns.winfo_children()) == len(SNOOZE_OPTIONS) + 1
+        assert self.chat_text.get("1.0", "end").count("Teste do vigia") == 1
+        self._apply_alerts([])
+        assert not self.alert_frame.winfo_manager(), "Cartão não sumiu sem alertas"
+        assert self.badge_lbl.cget("text") == PERSONAS[self.active_persona_id].name
         self.root.after(150, self.close)
 
     def close(self) -> None:

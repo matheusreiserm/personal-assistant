@@ -81,16 +81,23 @@ def test_tool_whitelist_and_mass_delete_confirmation(test_settings: Settings) ->
     bad_out = executor.execute("run_shell", {"cmd": "dir"})
     assert bad_out["ok"] is False
 
-    # Exclusão em massa exige confirmed=True
+    # Exclusão em massa só roda confirmada pelo usuário: o confirmed=True do modelo é ignorado
     with TestClient(app) as c:
         c.post("/api/shopping", json={"name": "Item 1", "quantity": "1"})
         c.post("/api/shopping", json={"name": "Item 2", "quantity": "1"})
 
-        blocked = executor.execute("clear_shopping_list", {"only_checked": False, "confirmed": False})
-        assert blocked["ok"] is False
-        assert blocked["requires_confirmation"] is True
-        assert len(c.get("/api/shopping").json()["items"]) == 2
+        for confirmed in (False, True):
+            blocked = executor.execute(
+                "clear_shopping_list", {"only_checked": False, "confirmed": confirmed}
+            )
+            assert blocked["ok"] is False
+            assert blocked["requires_confirmation"] is True
+            assert "pending_action" in blocked["data"]
+            assert len(c.get("/api/shopping").json()["items"]) == 2
 
-        allowed = executor.execute("clear_shopping_list", {"only_checked": False, "confirmed": True})
+        # Caminho confiável (botão Confirmar ou "sim" do usuário)
+        allowed = executor.execute(
+            "clear_shopping_list", {"only_checked": False, "confirmed": True}, trusted=True
+        )
         assert allowed["ok"] is True
         assert c.get("/api/shopping").json()["items"] == []

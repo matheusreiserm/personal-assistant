@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from app import personas, schemas, services, voice
+from app import personas, schemas, services, telemetry, voice, watchdog
+from app.agents import confirmations
+from app.agents.orchestrator import DEFAULT_AGENT_ID, run_chat_turn
 from app.auth import (
     SESSION_COOKIE_NAME,
     auth_required_for_request,
@@ -145,72 +149,161 @@ def chat_history(
     settings = _settings(request)
     messages = services.get_chat_history(settings.db_path, limit=limit)
     active_id = services.get_active_persona_id(settings.db_path)
+    pending = services.get_active_pending_action(settings.db_path, tz=settings.tzinfo)
     return {
         "messages": messages,
         "gemini_configured": request.app.state.llm_provider.is_configured(),
         "active_persona": personas.serialize_persona(active_id),
         "personas": personas.list_personas(),
+        "pending_action": confirmations.public_view(pending),
     }
 
 
 @router.post("/chat", response_model=schemas.ChatResponse, dependencies=[Depends(require_auth)])
 def chat_send(payload: schemas.ChatRequest, request: Request) -> schemas.ChatResponse:
-    settings = _settings(request)
-    provider = request.app.state.llm_provider
-    executor = request.app.state.tool_executor
-
-    parsed = personas.detect_persona_command(payload.message)
-    if parsed.switched_to:
-        active_id = services.set_active_persona_id(
-            settings.db_path, parsed.switched_to, tz=settings.tzinfo
-        )
-    else:
-        active_id = services.get_active_persona_id(settings.db_path)
-
-    active_persona = personas.serialize_persona(active_id)
-    history = services.get_chat_history(settings.db_path, limit=settings.chat_history_limit)
-    services.save_chat_message(
-        settings.db_path,
-        "user",
+    outcome = run_chat_turn(
+        _settings(request),
+        request.app.state.llm_provider,
+        request.app.state.tool_executor,
         payload.message,
-        persona_id=active_id,
-        tz=settings.tzinfo,
     )
-
-    if parsed.switch_only:
-        reply = f"Pronto! Agora quem responde por aqui é {active_persona['name']}."
-        services.save_chat_message(
-            settings.db_path,
-            "assistant",
-            reply,
-            actions=[],
-            persona_id=active_id,
-            tz=settings.tzinfo,
-        )
-        return schemas.ChatResponse(
-            reply=reply,
-            configured=provider.is_configured(),
-            actions=[],
-            persona=schemas.PersonaOut(**active_persona),
-        )
-
-    effective_message = parsed.cleaned_message or payload.message
-    result = provider.respond(effective_message, history, executor)
-    actions_dicts = [a.to_dict() for a in result.actions]
-    services.save_chat_message(
-        settings.db_path,
-        "assistant",
-        result.reply,
-        actions=actions_dicts,
-        persona_id=active_id,
-        tz=settings.tzinfo,
-    )
+    pending = outcome.pending_action
     return schemas.ChatResponse(
-        reply=result.reply,
-        configured=result.configured,
-        actions=[schemas.ActionRecordOut(**a) for a in actions_dicts],
-        persona=schemas.PersonaOut(**active_persona),
+        reply=outcome.reply,
+        configured=outcome.configured,
+        actions=[schemas.ActionRecordOut(**a) for a in outcome.actions],
+        persona=schemas.PersonaOut(**outcome.persona),
+        pending_action=schemas.PendingActionOut(**pending) if pending else None,
     )
+
+
+# --- Confirmação de ações pendentes ---
+def _confirmation_error(result: confirmations.ConfirmationResult) -> HTTPException:
+    if result.status == "not_found":
+        return HTTPException(status_code=404, detail="Pendência não encontrada.")
+    if result.status == "expired":
+        return HTTPException(status_code=409, detail="Essa confirmação expirou. Peça a ação de novo.")
+    return HTTPException(status_code=409, detail="Essa pendência já foi resolvida.")
+
+
+@router.post("/pending-actions/{action_id}/confirm", dependencies=[Depends(require_auth)])
+def pending_confirm(action_id: int, request: Request) -> dict[str, object]:
+    settings = _settings(request)
+    result = confirmations.confirm_pending_action(
+        settings,
+        request.app.state.tool_executor,
+        action_id,
+        via="botão",
+        persona_id=services.get_active_persona_id(settings.db_path),
+        agent_id=DEFAULT_AGENT_ID,
+    )
+    if result.status != "confirmed":
+        raise _confirmation_error(result)
+    return {
+        "pending_action": confirmations.public_view(result.pending),
+        "reply": result.reply,
+        "actions": result.actions,
+    }
+
+
+@router.post("/pending-actions/{action_id}/cancel", dependencies=[Depends(require_auth)])
+def pending_cancel(action_id: int, request: Request) -> dict[str, object]:
+    settings = _settings(request)
+    result = confirmations.cancel_pending_action(
+        settings,
+        action_id,
+        via="botão",
+        persona_id=services.get_active_persona_id(settings.db_path),
+        agent_id=DEFAULT_AGENT_ID,
+    )
+    if result.status != "cancelled":
+        raise _confirmation_error(result)
+    return {"pending_action": confirmations.public_view(result.pending), "reply": result.reply}
+
+
+# --- Alertas do vigia ---
+def _pending_alert(settings: Settings, alert_id: int) -> dict[str, object]:
+    alert = watchdog.get_alert(settings.db_path, alert_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alerta não encontrado.")
+    if alert["status"] != "pending":
+        raise HTTPException(status_code=409, detail="Este alerta já foi resolvido.")
+    return alert
+
+
+@router.get("/alerts", dependencies=[Depends(require_auth)])
+def alerts_list(
+    request: Request,
+    status_filter: Literal["pending", "all"] = Query(default="pending", alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, object]:
+    settings = _settings(request)
+    return {"alerts": watchdog.list_alerts(settings.db_path, status=status_filter, limit=limit)}
+
+
+@router.post("/alerts/{alert_id}/ack", dependencies=[Depends(require_auth)])
+def alert_ack(alert_id: int, request: Request) -> dict[str, object]:
+    settings = _settings(request)
+    _pending_alert(settings, alert_id)
+    closed = watchdog.ack_alert(settings, alert_id)
+    if not closed:
+        raise HTTPException(status_code=409, detail="Este alerta já foi resolvido.")
+    return {"alert": closed}
+
+
+@router.post("/alerts/{alert_id}/dismiss", dependencies=[Depends(require_auth)])
+def alert_dismiss(alert_id: int, request: Request) -> dict[str, object]:
+    settings = _settings(request)
+    _pending_alert(settings, alert_id)
+    closed = watchdog.close_alert(settings, alert_id, "dismissed")
+    if not closed:
+        raise HTTPException(status_code=409, detail="Este alerta já foi resolvido.")
+    return {"alert": closed}
+
+
+@router.post("/alerts/{alert_id}/snooze", dependencies=[Depends(require_auth)])
+def alert_snooze(
+    alert_id: int, payload: schemas.AlertSnoozeRequest, request: Request
+) -> dict[str, object]:
+    settings = _settings(request)
+    alert = _pending_alert(settings, alert_id)
+    if alert["rule"] != "reminder_due" or not alert["ref_id"]:
+        raise HTTPException(status_code=400, detail="Só lembretes podem ser adiados.")
+    target = services.snooze_target(payload.preset, services.now_sp(settings.tzinfo))
+    reminder = services.reschedule_reminder(
+        settings.db_path, int(alert["ref_id"]), target, tz=settings.tzinfo
+    )
+    if reminder is None:
+        watchdog.close_alert(settings, alert_id, "dismissed")
+        raise HTTPException(status_code=404, detail="Lembrete não encontrado; o alerta foi fechado.")
+    return {"alert": watchdog.get_alert(settings.db_path, alert_id), "reminder": reminder}
+
+
+# --- Observabilidade ---
+@router.get("/runs", dependencies=[Depends(require_auth)])
+def runs_list(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, object]:
+    settings = _settings(request)
+    return {"runs": telemetry.list_runs(settings.db_path, limit=limit)}
+
+
+@router.get("/diagnostics", dependencies=[Depends(require_auth)])
+def diagnostics(request: Request) -> dict[str, object]:
+    """Painel somente leitura: saúde, alertas pendentes e últimos 20 turnos."""
+    settings = _settings(request)
+    snapshot = watchdog.health_snapshot(
+        settings,
+        services.now_sp(settings.tzinfo),
+        llm_configured=request.app.state.llm_provider.is_configured(),
+    )
+    problems = [f.message for f in watchdog.health_findings(snapshot)]
+    return {
+        "health": {**snapshot, "problems": problems},
+        "alerts": watchdog.list_alerts(settings.db_path, status="pending"),
+        "runs": telemetry.list_runs(settings.db_path, limit=20),
+    }
 
 
 # --- Lista de Compras (100% local, sem IA) ---

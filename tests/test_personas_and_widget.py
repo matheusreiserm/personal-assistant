@@ -6,11 +6,13 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app import main as app_main
 from app import personas, voice
 from app.config import Settings
-from app.llm.base import ChatTurnResult, LLMProvider
+from app.llm.base import ChatTurnResult, LLMProvider, TurnContext
 from app.llm.fake import FakeLLMProvider
 from app.main import create_app
 from app.tools import ToolExecutor
@@ -32,10 +34,12 @@ class SpyLLMProvider(LLMProvider):
         user_message: str,
         history: list[dict[str, Any]],
         executor: ToolExecutor,
+        *,
+        context: TurnContext | None = None,
     ) -> ChatTurnResult:
         self.call_count += 1
         self.received_messages.append(user_message)
-        return self._delegate.respond(user_message, history, executor)
+        return self._delegate.respond(user_message, history, executor, context=context)
 
 
 def test_avatar_resolution_formats_cache_bust_and_fallback(tmp_path: Path) -> None:
@@ -133,7 +137,16 @@ def test_callout_prefix_stripped_and_tools_work_cleanly(test_settings: Settings)
         assert r4.json()["persona"]["id"] == "zico_pelado"
 
 
-def test_avatar_http_serving_and_synthetic_voice_ssml(client: TestClient) -> None:
+def test_avatar_http_serving_and_synthetic_voice_ssml(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Avatares reais ficam fora do Git; o teste usa PNGs temporários na mesma rota
+    avatars = tmp_path / "static" / "avatars"
+    avatars.mkdir(parents=True)
+    for name in ("zico_pelado.png", "painho.png"):
+        (avatars / name).write_bytes(b"\x89PNG\r\n\x1a\n")
+    monkeypatch.setattr(app_main, "STATIC_DIR", tmp_path / "static")
+
     for path in (
         "/avatars/zico_pelado.png",
         "/avatars/painho.png",

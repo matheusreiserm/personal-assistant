@@ -477,6 +477,107 @@ export async function renderMemory(onAuthError) {
   await refresh();
 }
 
+const RUN_STATUS = { ok: 'ok', error: 'erro', not_configured: 'sem IA', running: 'em andamento' };
+
+function fmtStamp(iso) {
+  if (!iso) return '—';
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 19)}`;
+}
+
+function infoRow(label, value) {
+  const row = el('div', 'row-item');
+  const main = el('div', 'row-main');
+  main.append(el('div', 'row-meta', label), el('div', 'row-title', String(value)));
+  row.appendChild(main);
+  return row;
+}
+
+// Painel somente leitura: saúde, alertas pendentes e últimos turnos
+export async function renderDiagnostics(onAuthError) {
+  const view = document.getElementById('view-diagnostics');
+  view.innerHTML = '';
+  try {
+    const data = await api.getDiagnostics();
+    const h = data.health;
+
+    const healthCard = el('div', 'card');
+    healthCard.appendChild(el('h2', 'section-title', 'Saúde do sistema'));
+    const hStack = el('div', 'list-stack');
+    hStack.append(
+      infoRow('IA', h.llm_configured ? 'configurada' : 'desligada (sem GEMINI_API_KEY)'),
+      infoRow(
+        'Vigia',
+        h.watchdog_enabled
+          ? `ligado · último ciclo ${h.watchdog_last_tick ? fmtStamp(h.watchdog_last_tick) : 'ainda não rodou'}`
+          : 'desligado'
+      ),
+      infoRow('Turnos na última hora', `${h.chat_runs_last_hour} (${h.chat_errors_last_hour} com erro)`),
+      infoRow('Erros nas últimas 24 h', h.chat_errors_24h),
+      infoRow('Turnos travados', h.stuck_runs),
+      infoRow('Alertas pendentes', h.pending_alerts),
+      infoRow('Confirmações aguardando', h.pending_actions)
+    );
+    hStack.appendChild(
+      el(
+        'div',
+        h.problems.length ? 'diag-problems' : 'empty-state',
+        h.problems.length ? `Atenção: ${h.problems.join('; ')}` : 'Nenhum problema detectado.'
+      )
+    );
+    healthCard.appendChild(hStack);
+    view.appendChild(healthCard);
+
+    const alertCard = el('div', 'card');
+    alertCard.appendChild(el('h2', 'section-title', 'Alertas pendentes'));
+    const aStack = el('div', 'list-stack');
+    for (const a of data.alerts) {
+      const row = el('div', 'row-item');
+      const main = el('div', 'row-main');
+      main.append(
+        el('div', 'row-title', `🔔 ${a.title}`),
+        el('div', 'row-meta diag-pre', a.message),
+        el('div', 'row-meta', `${a.rule} · ${fmtStamp(a.created_at)}`)
+      );
+      row.appendChild(main);
+      aStack.appendChild(row);
+    }
+    if (!data.alerts.length) aStack.appendChild(el('div', 'empty-state', 'Nenhum alerta pendente.'));
+    alertCard.appendChild(aStack);
+    view.appendChild(alertCard);
+
+    const runCard = el('div', 'card');
+    runCard.appendChild(el('h2', 'section-title', 'Últimos 20 turnos'));
+    const rStack = el('div', 'list-stack');
+    for (const r of data.runs) {
+      const row = el('div', 'row-item');
+      const main = el('div', 'row-main');
+      const tools = r.tool_calls.map((c) => `${c.ok ? '✓' : '✗'} ${c.tool}`).join(', ') || 'nenhuma';
+      main.append(
+        el(
+          'div',
+          `row-title diag-status-${r.status}`,
+          `${fmtStamp(r.started_at)} · ${r.agent_id || '—'} · ${RUN_STATUS[r.status] || r.status}`
+        ),
+        el(
+          'div',
+          'row-meta',
+          `${r.trigger} · ${r.route_reason || '—'} · modelo ${r.model_used || '—'} · ` +
+            `${r.latency_ms ?? '—'} ms · tools: ${tools}`
+        )
+      );
+      if (r.error) main.appendChild(el('div', 'row-meta diag-error', r.error));
+      row.appendChild(main);
+      rStack.appendChild(row);
+    }
+    if (!data.runs.length) rStack.appendChild(el('div', 'empty-state', 'Nenhum turno registrado.'));
+    runCard.appendChild(rStack);
+    view.appendChild(runCard);
+  } catch (err) {
+    if (err.message.includes('Autenticação')) onAuthError();
+    else view.appendChild(el('div', 'empty-state', `Erro ao carregar o diagnóstico: ${err.message}`));
+  }
+}
+
 export async function renderTab(tab, onAuthError) {
   state.activeTab = tab;
   if (tab === 'shopping') return renderShopping(onAuthError);
@@ -484,4 +585,5 @@ export async function renderTab(tab, onAuthError) {
   if (tab === 'tasks') return renderTasks(onAuthError);
   if (tab === 'inventory') return renderInventory(onAuthError);
   if (tab === 'memory') return renderMemory(onAuthError);
+  if (tab === 'diagnostics') return renderDiagnostics(onAuthError);
 }

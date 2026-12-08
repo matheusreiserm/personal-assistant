@@ -13,12 +13,17 @@ from app.config import Settings
 
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
-    """Definição tipada de uma ferramenta invocável pelo LLM."""
+    """Definição tipada de uma ferramenta invocável pelo LLM.
+
+    needs_confirmation: a tool tem um campo `confirmed` que só o usuário pode ligar
+    (botão ou "sim"); vindo do modelo, ele é ignorado e a ação vira pendência.
+    """
 
     name: str
     description: str
     input_model: type[BaseModel]
     handler: Callable[[Settings, Any], dict[str, Any]]
+    needs_confirmation: bool = False
 
 
 def _tool_result(
@@ -105,11 +110,21 @@ def _h_clear_shopping(settings: Settings, args: schemas.ShoppingClearInput) -> d
         target_count = (
             sum(1 for i in items if i["checked"]) if args.only_checked else len(items)
         )
+        if target_count == 0:
+            return _tool_result(
+                True,
+                "clear_shopping_list",
+                "Nada para remover da lista de compras.",
+                {"deleted_count": 0},
+            )
+        alvo = "marcado(s) como comprado(s)" if args.only_checked else "da lista de compras"
+        label = f"remover {target_count} item(ns) {alvo}"
         return _tool_result(
             False,
             "clear_shopping_list",
-            f"Confirmação necessária antes de remover {target_count} item(ns) em lote.",
-            {"target_count": target_count, "only_checked": args.only_checked},
+            f"Confirmação necessária para {label}. "
+            "O usuário confirma respondendo 'sim' ou pelo botão Confirmar.",
+            {"target_count": target_count, "only_checked": args.only_checked, "action_label": label},
             requires_confirmation=True,
         )
     deleted_count = services.clear_shopping_items(
@@ -225,6 +240,27 @@ def _h_delete_reminder(settings: Settings, args: schemas.ReminderRefInput) -> di
         )
     return _tool_result(
         True, "delete_reminder", f"Lembrete excluído: {rem['message']}", {"reminder": rem}
+    )
+
+
+def _h_reschedule_reminder(
+    settings: Settings, args: schemas.ReminderRescheduleInput
+) -> dict[str, Any]:
+    try:
+        rem = services.reschedule_reminder(
+            settings.db_path, args.reminder_id_or_text, args.remind_at, tz=settings.tzinfo
+        )
+    except ValueError as exc:
+        return _tool_result(False, "reschedule_reminder", str(exc))
+    if not rem:
+        return _tool_result(
+            False, "reschedule_reminder", f"Lembrete não encontrado: {args.reminder_id_or_text}"
+        )
+    return _tool_result(
+        True,
+        "reschedule_reminder",
+        f"Lembrete reagendado: {rem['message']} ({rem['remind_at']})",
+        {"reminder": rem},
     )
 
 
@@ -374,9 +410,13 @@ def build_default_registry() -> dict[str, ToolSpec]:
         ),
         ToolSpec(
             name="clear_shopping_list",
-            description="Limpa itens comprados ou toda a lista; exige confirmed=true após confirmação do usuário.",
+            description=(
+                "Limpa itens comprados ou toda a lista. Nunca executa direto: devolve "
+                "requires_confirmation e o usuário confirma pelo app."
+            ),
             input_model=schemas.ShoppingClearInput,
             handler=_h_clear_shopping,
+            needs_confirmation=True,
         ),
         ToolSpec(
             name="create_task",
@@ -425,6 +465,15 @@ def build_default_registry() -> dict[str, ToolSpec]:
             description="Exclui um lembrete pelo ID ou texto.",
             input_model=schemas.ReminderRefInput,
             handler=_h_delete_reminder,
+        ),
+        ToolSpec(
+            name="reschedule_reminder",
+            description=(
+                "Reagenda ou adia um lembrete (pelo ID ou texto) para nova data e hora "
+                "em America/Sao_Paulo; ele volta a tocar no novo horário."
+            ),
+            input_model=schemas.ReminderRescheduleInput,
+            handler=_h_reschedule_reminder,
         ),
         ToolSpec(
             name="get_daily_summary",
@@ -481,6 +530,9 @@ def build_default_registry() -> dict[str, ToolSpec]:
 class ToolExecutor:
     """Executor central que valida e executa apenas tools registradas."""
 
+    # Execução de agente em andamento; o InstrumentedExecutor preenche
+    run_id: int | None = None
+
     def __init__(self, settings: Settings, registry: dict[str, ToolSpec] | None = None):
         self.settings = settings
         self.registry = registry if registry is not None else build_default_registry()
@@ -488,7 +540,18 @@ class ToolExecutor:
     def list_specs(self) -> list[ToolSpec]:
         return list(self.registry.values())
 
-    def execute(self, tool_name: str, raw_args: dict[str, Any] | None = None) -> dict[str, Any]:
+    def execute(
+        self,
+        tool_name: str,
+        raw_args: dict[str, Any] | None = None,
+        *,
+        trusted: bool = False,
+    ) -> dict[str, Any]:
+        """Executa uma tool registrada.
+
+        trusted=True só para ações já confirmadas pelo usuário (botão ou "sim"). Sem ele,
+        tools com needs_confirmation rodam com confirmed=False e viram uma pendência.
+        """
         spec = self.registry.get(tool_name)
         if not spec:
             return _tool_result(
@@ -496,12 +559,29 @@ class ToolExecutor:
                 tool_name,
                 f"Ferramenta não permitida ou desconhecida: {tool_name}",
             )
+        args = dict(raw_args or {})
+        gated = spec.needs_confirmation and not trusted
+        if gated:
+            args["confirmed"] = False  # o modelo nunca confirma sozinho
         try:
-            validated = spec.input_model.model_validate(raw_args or {})
+            validated = spec.input_model.model_validate(args)
         except ValidationError as exc:
             return _tool_result(
                 False,
                 tool_name,
                 f"Parâmetros inválidos para {tool_name}: {exc.errors()[0].get('msg', 'erro')}",
             )
-        return spec.handler(self.settings, validated)
+        outcome = spec.handler(self.settings, validated)
+        if gated and outcome.get("requires_confirmation"):
+            data = outcome.setdefault("data", {})
+            pending = services.create_pending_action(
+                self.settings.db_path,
+                tool=tool_name,
+                args={**validated.model_dump(), "confirmed": True},
+                summary=str(data.get("action_label") or outcome.get("summary", "")),
+                ttl_s=self.settings.pending_action_ttl_s,
+                run_id=self.run_id,
+                tz=self.settings.tzinfo,
+            )
+            data["pending_action"] = {"id": pending["id"], "expires_at": pending["expires_at"]}
+        return outcome

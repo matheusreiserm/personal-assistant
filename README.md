@@ -41,6 +41,12 @@ Para habilitar o chat com linguagem natural usando o **Gemini API (tier gratuito
 3. Digite o **PIN de acesso** mostrado no terminal (salvo em `APP_PIN` no `.env`).
 4. No Safari do iPhone, toque em **Compartilhar** → **Adicionar à Tela de Início**.
 
+## Alertas e Confirmações
+- **Lembretes tocam de verdade**: enquanto o servidor estiver ligado, o vigia confere a cada minuto e avisa na faixa do topo da PWA (com marcador na aba **Hoje**) e no cartão da janela flutuante, falando com a voz da persona se a voz estiver ligada. Em cada alerta de lembrete: **10 min**, **1 h**, **Amanhã 9h** ou **Feito**. Pelo chat também funciona: *"adia o lembrete do frango para as 20h"*.
+- **Resumo do dia** às 8h (atrasadas → para hoje → lembretes + estado do sistema) e aviso de **tarefas atrasadas** às 17h. Ajuste no `.env` com `DIGEST_HOUR` e `OVERDUE_HOUR`; desligue tudo com `WATCHDOG_ENABLED=false`.
+- **Ações em massa pedem seu OK**: se você pedir para limpar a lista de compras, o assistente mostra **Confirmar / Cancelar** e só executa com o botão ou com uma resposta curta como *"sim"*. Qualquer outra mensagem cancela; sem resposta, a pendência expira em 10 min (`PENDING_ACTION_TTL_MIN`).
+- **Diagnóstico**: o botão 🩺 no topo mostra a saúde do sistema, os alertas pendentes e os últimos 20 turnos.
+
 ## Segurança por Padrão
 - Em `http://127.0.0.1:8000` (localhost), o acesso é direto quando `REQUIRE_AUTH_LOCAL=false`.
 - Quando acessado via túnel HTTPS (`CF-Connecting-IP` / `X-Forwarded-Proto: https`), a autenticação por **PIN (`APP_PIN`)** é obrigatória com cookie `HttpOnly` + `Secure` e proteção contra força bruta.

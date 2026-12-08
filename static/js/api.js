@@ -29,6 +29,15 @@ export const api = {
     request('/api/personas/active', { method: 'PUT', body: JSON.stringify({ persona_id }) }),
   getChat: () => request('/api/chat'),
   sendChat: (message) => request('/api/chat', { method: 'POST', body: JSON.stringify({ message }) }),
+  confirmPending: (id) => request(`/api/pending-actions/${id}/confirm`, { method: 'POST' }),
+  cancelPending: (id) => request(`/api/pending-actions/${id}/cancel`, { method: 'POST' }),
+
+  getAlerts: () => request('/api/alerts'),
+  ackAlert: (id) => request(`/api/alerts/${id}/ack`, { method: 'POST' }),
+  dismissAlert: (id) => request(`/api/alerts/${id}/dismiss`, { method: 'POST' }),
+  snoozeAlert: (id, preset) =>
+    request(`/api/alerts/${id}/snooze`, { method: 'POST', body: JSON.stringify({ preset }) }),
+  getDiagnostics: () => request('/api/diagnostics'),
 
   getShopping: () => request('/api/shopping'),
   addShopping: (name, quantity = '1') =>
