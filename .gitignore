@@ -8,3 +8,6 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
+
+# Avatares pessoais: ficam só na máquina local
+static/avatars/
