@@ -19,6 +19,15 @@ def _parse_bool(value: str | None, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "sim", "on"}
 
 
+def _parse_int(value: str | None, default: int, minimum: int, maximum: int) -> int:
+    """Inteiro do ambiente limitado a [minimum, maximum]; valor vazio ou inválido vira default."""
+    try:
+        parsed = int((value or "").strip())
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, parsed))
+
+
 @dataclass(slots=True)
 class Settings:
     """Configurações de execução do Assistente Pessoal."""
@@ -35,6 +44,12 @@ class Settings:
     session_secret: str = field(default_factory=lambda: secrets.token_hex(32))
     gemini_timeout_ms: int = 20_000
     chat_history_limit: int = 12
+    # Vigia desligado no dataclass (testes determinísticos); from_env liga por padrão
+    watchdog_enabled: bool = False
+    watchdog_interval_s: int = 60
+    digest_hour: int = 8
+    overdue_hour: int = 17
+    pending_action_ttl_s: int = 600
 
     @property
     def tzinfo(self) -> ZoneInfo:
@@ -81,6 +96,8 @@ class Settings:
         ).strip()
         fallback_models = tuple(m.strip() for m in raw_fallbacks.split(",") if m.strip())
 
+        ttl_min = _parse_int(os.getenv("PENDING_ACTION_TTL_MIN"), 10, 1, 60)
+
         return cls(
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
@@ -93,4 +110,9 @@ class Settings:
             db_path=db_path,
             require_auth_local=_parse_bool(os.getenv("REQUIRE_AUTH_LOCAL"), default=False),
             session_secret=session_secret,
+            watchdog_enabled=_parse_bool(os.getenv("WATCHDOG_ENABLED"), default=True),
+            watchdog_interval_s=_parse_int(os.getenv("WATCHDOG_INTERVAL_S"), 60, 15, 3600),
+            digest_hour=_parse_int(os.getenv("DIGEST_HOUR"), 8, 0, 23),
+            overdue_hour=_parse_int(os.getenv("OVERDUE_HOUR"), 17, 0, 23),
+            pending_action_ttl_s=ttl_min * 60,
         )

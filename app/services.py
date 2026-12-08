@@ -760,7 +760,86 @@ def patch_reminder(
             """,
             (new_msg, new_at, new_status, ts, reminder_id),
         )
+        if new_at != row["remind_at"]:
+            _release_reminder_alerts(conn, reminder_id, ts)
+        elif new_status == "done":
+            _close_reminder_alerts(conn, reminder_id, "acked", ts)
         updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+    return _row_to_dict(updated)
+
+
+def _close_reminder_alerts(
+    conn: sqlite3.Connection, reminder_id: int, status: str, ts: str
+) -> int:
+    """Fecha os alertas ainda pendentes de um lembrete (concluído, apagado ou adiado)."""
+    cur = conn.execute(
+        "UPDATE alerts SET status = ?, closed_at = ? "
+        "WHERE ref_type = 'reminder' AND ref_id = ? AND status = 'pending'",
+        (status, ts, reminder_id),
+    )
+    return cur.rowcount
+
+
+def _release_reminder_alerts(conn: sqlite3.Connection, reminder_id: int, ts: str) -> None:
+    """Fecha o alerta em aberto como 'snoozed' e libera as chaves de deduplicação do
+    lembrete, para que o novo horário (mesmo que repita um antigo) dispare de novo."""
+    _close_reminder_alerts(conn, reminder_id, "snoozed", ts)
+    conn.execute(
+        "UPDATE alerts SET dedupe_key = dedupe_key || ':fechado:' || id "
+        "WHERE ref_type = 'reminder' AND ref_id = ? AND status != 'pending' "
+        "AND dedupe_key NOT LIKE '%:fechado:%'",
+        (reminder_id,),
+    )
+
+
+SNOOZE_PRESETS = ("10min", "1h", "amanha_9h")
+
+
+def snooze_target(preset: str, now: datetime) -> datetime:
+    """Novo horário de um lembrete adiado a partir de 'now' (com fuso)."""
+    if preset == "10min":
+        return now + timedelta(minutes=10)
+    if preset == "1h":
+        return now + timedelta(hours=1)
+    if preset == "amanha_9h":
+        return datetime.combine(now.date() + timedelta(days=1), time(9, 0), tzinfo=now.tzinfo)
+    raise ValueError(f"Opção de adiamento desconhecida: {preset}")
+
+
+def reschedule_reminder(
+    db_path: Path | str,
+    reminder_id_or_text: int | str,
+    remind_at: str | datetime,
+    tz: ZoneInfo = DEFAULT_TZ,
+    base_now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Reagenda um lembrete; usada pela tool reschedule_reminder e pelo adiamento de alertas.
+
+    O lembrete volta a 'pending' no novo horário e o alerta em aberto é encerrado, de modo
+    que o vigia dispare de novo quando o novo horário chegar. Um id inteiro busca só por
+    id (sem o casamento por texto que a referência em string permite).
+    """
+    if isinstance(remind_at, datetime):
+        aware = remind_at if remind_at.tzinfo else remind_at.replace(tzinfo=tz)
+        new_at = aware.astimezone(tz).isoformat(timespec="seconds")
+    else:
+        new_at = parse_pt_remind_at(remind_at, base_now=base_now, tz=tz)
+    ts = now_sp_iso(tz)
+    with db_session(db_path) as conn:
+        if isinstance(reminder_id_or_text, int):
+            row = conn.execute(
+                "SELECT * FROM reminders WHERE id = ?", (reminder_id_or_text,)
+            ).fetchone()
+        else:
+            row = _find_reminder_row(conn, reminder_id_or_text)
+        if not row:
+            return None
+        conn.execute(
+            "UPDATE reminders SET remind_at = ?, status = 'pending', updated_at = ? WHERE id = ?",
+            (new_at, ts, row["id"]),
+        )
+        _release_reminder_alerts(conn, row["id"], ts)
+        updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (row["id"],)).fetchone()
     return _row_to_dict(updated)
 
 
@@ -784,6 +863,7 @@ def delete_reminder(db_path: Path | str, reminder_id_or_text: str) -> dict[str, 
             return None
         removed = _row_to_dict(row)
         conn.execute("DELETE FROM reminders WHERE id = ?", (row["id"],))
+        _close_reminder_alerts(conn, row["id"], "dismissed", now_sp_iso())
     return removed
 
 
@@ -1096,3 +1176,118 @@ def delete_memory(db_path: Path | str, memory_id: int) -> dict[str, Any] | None:
         removed = _row_to_dict(row)
         conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
     return removed
+
+
+# --- Ações pendentes de confirmação do usuário ---
+def _serialize_pending(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_to_dict(row)
+    data["args"] = json.loads(data.pop("args_json", "{}") or "{}")
+    return data
+
+
+def create_pending_action(
+    db_path: Path | str,
+    tool: str,
+    args: dict[str, Any],
+    summary: str,
+    ttl_s: int,
+    run_id: int | None = None,
+    tz: ZoneInfo = DEFAULT_TZ,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Guarda uma ação que só roda com confirmação do usuário.
+
+    Só existe uma pendente por vez: a anterior é cancelada como 'substituída'.
+    """
+    ref = (now or now_sp(tz)).astimezone(tz)
+    ts = ref.isoformat(timespec="seconds")
+    expires = (ref + timedelta(seconds=ttl_s)).isoformat(timespec="seconds")
+    with db_session(db_path) as conn:
+        conn.execute(
+            "UPDATE pending_actions SET status = 'cancelled', resolution = 'substituída', "
+            "resolved_at = ? WHERE status = 'pending'",
+            (ts,),
+        )
+        cur = conn.execute(
+            """
+            INSERT INTO pending_actions (tool, args_json, summary, run_id, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (tool, json.dumps(args, ensure_ascii=False), summary, run_id, ts, expires),
+        )
+        row = conn.execute(
+            "SELECT * FROM pending_actions WHERE id = ?", (cur.lastrowid,)
+        ).fetchone()
+    return _serialize_pending(row)
+
+
+def get_pending_action(db_path: Path | str, action_id: int) -> dict[str, Any] | None:
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT * FROM pending_actions WHERE id = ?", (action_id,)).fetchone()
+    return _serialize_pending(row) if row else None
+
+
+def expire_pending_actions(
+    db_path: Path | str, tz: ZoneInfo = DEFAULT_TZ, now: datetime | None = None
+) -> int:
+    """Marca como 'expired' as pendências cujo prazo passou; retorna quantas."""
+    ref = now or now_sp(tz)
+    ts = ref.astimezone(tz).isoformat(timespec="seconds")
+    expired = 0
+    with db_session(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, expires_at FROM pending_actions WHERE status = 'pending'"
+        ).fetchall()
+        for row in rows:
+            if datetime.fromisoformat(row["expires_at"]) <= ref:
+                expired += conn.execute(
+                    "UPDATE pending_actions SET status = 'expired', resolution = 'prazo', "
+                    "resolved_at = ? WHERE id = ? AND status = 'pending'",
+                    (ts, row["id"]),
+                ).rowcount
+    return expired
+
+
+def get_active_pending_action(
+    db_path: Path | str, tz: ZoneInfo = DEFAULT_TZ, now: datetime | None = None
+) -> dict[str, Any] | None:
+    """A pendência ainda válida (no máximo uma), depois de expirar as vencidas."""
+    expire_pending_actions(db_path, tz=tz, now=now)
+    with db_session(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM pending_actions WHERE status = 'pending' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    return _serialize_pending(row) if row else None
+
+
+def resolve_pending_action(
+    db_path: Path | str,
+    action_id: int,
+    status: str,
+    resolution: str,
+    tz: ZoneInfo = DEFAULT_TZ,
+) -> dict[str, Any] | None:
+    """Tira a pendência de 'pending' para um status final.
+
+    Retorna None se ela já não estava pendente: o UPDATE condicional garante que a mesma
+    ação nunca seja confirmada (e executada) duas vezes.
+    """
+    ts = now_sp_iso(tz)
+    with db_session(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE pending_actions SET status = ?, resolution = ?, resolved_at = ? "
+            "WHERE id = ? AND status = 'pending'",
+            (status, resolution, ts, action_id),
+        )
+        if cur.rowcount != 1:
+            return None
+        row = conn.execute("SELECT * FROM pending_actions WHERE id = ?", (action_id,)).fetchone()
+    return _serialize_pending(row)
+
+
+def set_pending_action_result(db_path: Path | str, action_id: int, result_summary: str) -> None:
+    with db_session(db_path) as conn:
+        conn.execute(
+            "UPDATE pending_actions SET result_summary = ? WHERE id = ?",
+            (result_summary, action_id),
+        )

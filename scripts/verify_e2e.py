@@ -196,6 +196,7 @@ def main() -> int:
                     "/js/chat.js",
                     "/js/tabs.js",
                     "/js/state.js",
+                    "/js/alerts.js",
                 ]:
                     sr = client2.get(path)
                     assert sr.status_code == 200, f"Static {path} retornou {sr.status_code}"

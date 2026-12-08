@@ -139,6 +139,17 @@ def record_tool_call(
         logger.exception("telemetria: falha ao gravar tool=%s run=%s", tool, run_id)
 
 
+def close_stale_runs(db_path: Path | str, started_before: str, tz: ZoneInfo = DEFAULT_TZ) -> int:
+    """Fecha como erro as execuções 'running' abertas antes de started_before (ISO)."""
+    with db_session(db_path) as conn:
+        return conn.execute(
+            "UPDATE agent_runs SET status = 'error', finished_at = ?, "
+            "error = 'turno interrompido (sem conclusão)' "
+            "WHERE status = 'running' AND started_at < ?",
+            (now_sp_iso(tz), started_before),
+        ).rowcount
+
+
 def list_runs(db_path: Path | str, limit: int = 50) -> list[dict[str, Any]]:
     """Últimas execuções (mais recentes primeiro), cada uma com suas chamadas de tools."""
     with db_session(db_path) as conn:
@@ -177,10 +188,16 @@ class InstrumentedExecutor(ToolExecutor):
         super().__init__(base.settings, registry=base.registry)
         self.run_id = run_id
 
-    def execute(self, tool_name: str, raw_args: dict[str, Any] | None = None) -> dict[str, Any]:
+    def execute(
+        self,
+        tool_name: str,
+        raw_args: dict[str, Any] | None = None,
+        *,
+        trusted: bool = False,
+    ) -> dict[str, Any]:
         started = time.perf_counter()
         try:
-            outcome = super().execute(tool_name, raw_args)
+            outcome = super().execute(tool_name, raw_args, trusted=trusted)
         except Exception as exc:
             elapsed = int((time.perf_counter() - started) * 1000)
             self._record(tool_name, raw_args, False, f"Exceção: {type(exc).__name__}", elapsed)

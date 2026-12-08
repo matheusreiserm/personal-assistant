@@ -1,3 +1,4 @@
+import { startAlerts } from './alerts.js';
 import { api } from './api.js';
 import { fillAvatarNode, initChat, loadChat, stopAudio, unlockAudio } from './chat.js';
 import { state } from './state.js';
@@ -90,6 +91,10 @@ async function bootstrap() {
     switchTab(state.activeTab);
   });
 
+  document.getElementById('diag-btn').addEventListener('click', () => {
+    switchTab('diagnostics');
+  });
+
   if (headerAvatar) {
     headerAvatar.style.cursor = 'pointer';
     headerAvatar.title = 'Toque para alternar Zico pelado / Painho';
@@ -153,6 +158,9 @@ async function loadInitialData() {
   }
   hidePinLock();
   await loadChat(showPinLock, applyActivePersona);
+  startAlerts(showPinLock, () => {
+    if (state.activeTab !== 'chat') renderTab(state.activeTab, showPinLock);
+  });
 }
 
 bootstrap();

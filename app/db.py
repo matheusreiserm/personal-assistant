@@ -176,11 +176,57 @@ def _v3_telemetry(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v4_alerts_and_confirmations(conn: sqlite3.Connection) -> None:
+    # dedupe_key única torna o vigia idempotente (ex.: reminder:{id}:{remind_at}).
+    # Ao reagendar, o alerta fechado recebe sufixo na chave para liberá-la.
+    conn.execute(
+        """
+        CREATE TABLE alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule TEXT NOT NULL
+                CHECK (rule IN ('reminder_due', 'tasks_overdue', 'daily_digest', 'health')),
+            dedupe_key TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            ref_type TEXT,
+            ref_id INTEGER,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'acked', 'dismissed', 'snoozed')),
+            created_at TEXT NOT NULL,
+            closed_at TEXT
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_alerts_status ON alerts(status, id)")
+    conn.execute("CREATE INDEX idx_alerts_ref ON alerts(ref_type, ref_id, status)")
+    # Ações que só o usuário pode confirmar; o modelo apenas as propõe
+    conn.execute(
+        """
+        CREATE TABLE pending_actions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tool TEXT NOT NULL,
+            args_json TEXT NOT NULL DEFAULT '{}',
+            summary TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'confirmed', 'cancelled', 'expired')),
+            resolution TEXT NOT NULL DEFAULT '',
+            result_summary TEXT NOT NULL DEFAULT '',
+            run_id INTEGER REFERENCES agent_runs(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            resolved_at TEXT
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_pending_actions_status ON pending_actions(status, id)")
+
+
 # Cada migração roda numa transação própria junto com o registro da versão.
 # Use conn.execute: executescript faz COMMIT implícito e quebraria a atomicidade.
 MIGRATIONS: dict[int, Migration] = {
     2: _v2_chat_persona,
     3: _v3_telemetry,
+    4: _v4_alerts_and_confirmations,
 }
 
 SCHEMA_VERSION = max(MIGRATIONS)

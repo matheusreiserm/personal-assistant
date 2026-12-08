@@ -43,9 +43,12 @@
       <div class="topbar-controls">
         <div id="persona-switcher" class="persona-switcher" role="group" aria-label="Selecionar persona"></div>
         <button id="voice-toggle-btn" class="icon-btn" title="Voz sintética" aria-label="Alternar voz">🔇</button>
+        <button id="diag-btn" class="icon-btn" title="Diagnóstico" aria-label="Abrir diagnóstico">🩺</button>
         <button id="refresh-btn" class="icon-btn" title="Atualizar" aria-label="Atualizar">↻</button>
       </div>
     </header>
+
+    <div id="alert-banner" class="alert-banner hidden" role="status" aria-live="polite"></div>
 
     <main class="main-content">
       <!-- Aba Chat -->
@@ -106,6 +109,9 @@
         <audio id="reader-player" controls hidden></audio>
         <a id="reader-download" hidden>Baixar áudio</a>
       </section>
+
+      <!-- Diagnóstico (somente leitura; aberto pelo botão 🩺) -->
+      <section id="view-diagnostics" class="tab-view"></section>
     </main>
 
     <nav class="bottom-nav" aria-label="Navegação principal">
@@ -114,6 +120,7 @@
       </button>
       <button type="button" class="nav-btn" data-tab="today">
         <span class="nav-ico">☀️</span><span>Hoje</span>
+        <span id="today-badge" class="nav-badge hidden" aria-label="alertas pendentes"></span>
       </button>
       <button type="button" class="nav-btn" data-tab="tasks">
         <span class="nav-ico">✅</span><span>Tarefas</span>

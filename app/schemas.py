@@ -46,11 +46,24 @@ class TTSRequest(BaseModel):
     persona_id: str | None = Field(default=None, max_length=40)
 
 
+class PendingActionOut(BaseModel):
+    id: int
+    tool: str
+    summary: str
+    status: str
+    expires_at: str
+
+
 class ChatResponse(BaseModel):
     reply: str
     configured: bool = True
     actions: list[ActionRecordOut] = Field(default_factory=list)
     persona: PersonaOut | None = None
+    pending_action: PendingActionOut | None = None
+
+
+class AlertSnoozeRequest(BaseModel):
+    preset: Literal["10min", "1h", "amanha_9h"]
 
 
 # --- Lista de Compras ---
@@ -87,7 +100,7 @@ class ShoppingClearInput(BaseModel):
     only_checked: bool = Field(default=True, description="Remover apenas marcados")
     confirmed: bool = Field(
         default=False,
-        description="Deve ser true somente após confirmação explícita do usuário",
+        description="Ignorado quando enviado pelo assistente: a confirmação é feita pelo usuário no app",
     )
 
 
@@ -142,6 +155,16 @@ class ReminderListInput(BaseModel):
 
 class ReminderRefInput(BaseModel):
     reminder_id_or_text: str = Field(..., min_length=1, max_length=250, description="ID ou texto")
+
+
+class ReminderRescheduleInput(BaseModel):
+    reminder_id_or_text: str = Field(..., min_length=1, max_length=250, description="ID ou texto")
+    remind_at: str = Field(
+        ...,
+        min_length=1,
+        max_length=80,
+        description="Nova data e hora em America/Sao_Paulo (ex: 'amanhã às 09:00' ou ISO-8601)",
+    )
 
 
 class DailySummaryInput(BaseModel):

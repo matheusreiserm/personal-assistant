@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+from contextlib import asynccontextmanager, suppress
+from typing import AsyncIterator
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import telemetry
+from app import telemetry, watchdog
 from app.auth import RateLimiter
 from app.config import BASE_DIR, Settings
 from app.db import init_db
@@ -38,7 +41,22 @@ def create_app(
     if applied:
         telemetry.logger.info("migrações aplicadas: %s", applied)
 
-    app = FastAPI(title="Assistente Pessoal MVP", version="1.0.0")
+    @asynccontextmanager
+    async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
+        task: asyncio.Task[None] | None = None
+        if resolved_settings.watchdog_enabled:
+            task = asyncio.create_task(
+                watchdog.run_forever(resolved_settings, app_.state.llm_provider.is_configured)
+            )
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+    app = FastAPI(title="Assistente Pessoal MVP", version="1.0.0", lifespan=lifespan)
     app.state.settings = resolved_settings
     app.state.rate_limiter = RateLimiter()
     app.state.tool_executor = ToolExecutor(resolved_settings)

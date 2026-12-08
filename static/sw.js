@@ -1,4 +1,4 @@
-const CACHE_NAME = 'assistente-mvp-v3';
+const CACHE_NAME = 'assistente-mvp-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -11,7 +11,8 @@ const APP_SHELL = [
   '/js/api.js',
   '/js/state.js',
   '/js/chat.js',
-  '/js/tabs.js'
+  '/js/tabs.js',
+  '/js/alerts.js'
 ];
 
 self.addEventListener('install', (event) => {
