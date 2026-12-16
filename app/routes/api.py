@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from app import personas, schemas, services, telemetry, voice, watchdog
+from app import lifelog, personas, schemas, services, telemetry, voice, watchdog
 from app.agents import confirmations, specs
 from app.agents.orchestrator import DEFAULT_AGENT_ID, run_chat_turn
 from app.auth import (
@@ -628,4 +628,115 @@ def memory_delete(memory_id: int, request: Request) -> dict[str, object]:
     removed = services.delete_memory(settings.db_path, memory_id)
     if not removed:
         raise HTTPException(status_code=404, detail="Memória não encontrada.")
+    return {"removed": removed}
+
+
+# --- Registros de vida (100% local, sem IA) ---
+def _optional_days(raw: str | None) -> int | None:
+    """days opcional da listagem: vazio = sem janela; não numérico = 400."""
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return int(raw.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="O número de dias deve ser inteiro.") from exc
+
+
+@router.get("/lifelog", dependencies=[Depends(require_auth)])
+def lifelog_list(
+    request: Request,
+    kind: str | None = Query(default=None),
+    name: str | None = Query(default=None),
+    days: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=lifelog.LIST_MAX_LIMIT),
+) -> dict[str, object]:
+    settings = _settings(request)
+    try:
+        entries = lifelog.list_entries(
+            settings.db_path,
+            kind=kind,
+            name=name,
+            days=_optional_days(days),
+            limit=limit,
+            tz=settings.tzinfo,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"entries": entries}
+
+
+@router.post("/lifelog", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_auth)])
+def lifelog_create(payload: schemas.LifeEntryCreate, request: Request) -> dict[str, object]:
+    settings = _settings(request)
+    try:
+        entry = lifelog.add_entry(
+            settings.db_path,
+            payload.kind,
+            payload.name,
+            value=payload.value,
+            unit=payload.unit or "",
+            note=payload.note or "",
+            occurred_at=payload.occurred_at,
+            source="tab",
+            tz=settings.tzinfo,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if entry is None:  # só com import_key repetida, que a aba não envia
+        raise HTTPException(status_code=409, detail="Registro repetido.")
+    return {"entry": entry}
+
+
+@router.get("/lifelog/stats", dependencies=[Depends(require_auth)])
+def lifelog_stats(
+    request: Request,
+    kind: str | None = Query(default=None),
+    name: str | None = Query(default=None),
+    days: int = Query(default=7),
+) -> dict[str, object]:
+    settings = _settings(request)
+    try:
+        return lifelog.life_stats(
+            settings.db_path, kind=kind, name=name, days=days, tz=settings.tzinfo
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/lifelog/productivity", dependencies=[Depends(require_auth)])
+def lifelog_productivity(request: Request, days: int = Query(default=7)) -> dict[str, object]:
+    settings = _settings(request)
+    try:
+        return lifelog.productivity_stats(settings.db_path, days=days, tz=settings.tzinfo)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/lifelog/timeline", dependencies=[Depends(require_auth)])
+def lifelog_timeline(
+    request: Request,
+    days: int = Query(default=7),
+    limit: int = Query(default=100, ge=1, le=lifelog.TIMELINE_MAX_LIMIT),
+) -> dict[str, object]:
+    settings = _settings(request)
+    try:
+        return lifelog.activity_timeline(
+            settings.db_path, days=days, limit=limit, tz=settings.tzinfo
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/lifelog/today", dependencies=[Depends(require_auth)])
+def lifelog_today(request: Request) -> dict[str, object]:
+    settings = _settings(request)
+    return lifelog.today_snapshot(settings.db_path, tz=settings.tzinfo)
+
+
+@router.delete("/lifelog/{entry_id}", dependencies=[Depends(require_auth)])
+def lifelog_delete(entry_id: int, request: Request) -> dict[str, object]:
+    settings = _settings(request)
+    removed = lifelog.delete_entry(settings.db_path, entry_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Registro não encontrado.")
     return {"removed": removed}

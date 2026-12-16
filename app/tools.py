@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, ValidationError
 
-from app import schemas, services
+from app import lifelog, schemas, services
 from app.config import Settings
 
 
@@ -381,6 +381,146 @@ def _h_delete_memory(settings: Settings, args: schemas.MemoryDeleteInput) -> dic
     )
 
 
+# --- Handlers: Registros de vida (agente "vida") ---
+_LIFE_FIELDS = ("id", "kind", "name", "value", "unit", "note", "occurred_at", "source")
+
+
+def _compact_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Só os campos úteis ao modelo (sem name_norm, import_key, created_at)."""
+    return {key: entry.get(key) for key in _LIFE_FIELDS}
+
+
+def _fmt_num(value: Any) -> str:
+    number = float(value)
+    return str(int(number)) if number.is_integer() else f"{number:.2f}".rstrip("0").replace(".", ",")
+
+
+def _fmt_when(raw: str) -> str:
+    """'2026-12-16T14:00:00-03:00' -> '16/12 14:00'."""
+    return f"{raw[8:10]}/{raw[5:7]} {raw[11:16]}" if raw and len(raw) >= 16 else raw or ""
+
+
+def _life_label(entry: dict[str, Any]) -> str:
+    kind, name, value = entry["kind"], entry["name"], entry.get("value")
+    unit = f" {entry['unit']}" if entry.get("unit") else ""
+    if kind == "focus":
+        return f"foco em {name} ({_fmt_num(value)} min)"
+    if kind == "metric":
+        return f"{name} = {_fmt_num(value)}{unit}"
+    if kind == "habit":
+        extra = f" ({_fmt_num(value)}{unit})" if value is not None and float(value) != 1 else ""
+        return f"hábito {name}{extra}"
+    return f"nota: {name}"
+
+
+def _period_label(period: dict[str, Any]) -> str:
+    start, end, days = period.get("start", ""), period.get("end", ""), period.get("days")
+    unit = "dia" if days == 1 else "dias"
+    return f"{days} {unit} ({start[8:10]}/{start[5:7]} a {end[8:10]}/{end[5:7]})"
+
+
+def _h_log_life(settings: Settings, args: schemas.LifeLogInput) -> dict[str, Any]:
+    try:
+        entry = lifelog.add_entry(
+            settings.db_path,
+            args.kind,
+            args.name,
+            value=args.value,
+            unit=args.unit,
+            note=args.note,
+            occurred_at=args.occurred_at,
+            source="chat",
+            tz=settings.tzinfo,
+        )
+    except ValueError as exc:
+        return _tool_result(False, "log_life_entry", str(exc))
+    if entry is None:  # só aconteceria com import_key repetida
+        return _tool_result(False, "log_life_entry", "Registro repetido; nada foi gravado.")
+    return _tool_result(
+        True,
+        "log_life_entry",
+        f"Registrado: {_life_label(entry)} em {_fmt_when(entry['occurred_at'])}",
+        {"entry": _compact_entry(entry)},
+    )
+
+
+def _h_list_life(settings: Settings, args: schemas.LifeListInput) -> dict[str, Any]:
+    try:
+        entries = lifelog.list_entries(
+            settings.db_path,
+            kind=args.kind,
+            name=args.name,
+            days=args.days,
+            limit=args.limit,
+            tz=settings.tzinfo,
+        )
+    except ValueError as exc:
+        return _tool_result(False, "list_life_entries", str(exc))
+    return _tool_result(
+        True,
+        "list_life_entries",
+        f"{len(entries)} registro(s) nos últimos {args.days} dia(s)",
+        {"entries": [_compact_entry(e) for e in entries], "days": args.days},
+    )
+
+
+def _h_delete_life(settings: Settings, args: schemas.LifeDeleteInput) -> dict[str, Any]:
+    removed = lifelog.delete_entry(settings.db_path, args.entry_id)
+    if not removed:
+        return _tool_result(
+            False, "delete_life_entry", f"Registro não encontrado: {args.entry_id}"
+        )
+    return _tool_result(
+        True,
+        "delete_life_entry",
+        f"Registro excluído: {_life_label(removed)} de {_fmt_when(removed['occurred_at'])}",
+        {"entry": _compact_entry(removed)},
+    )
+
+
+def _h_life_stats(settings: Settings, args: schemas.LifeStatsInput) -> dict[str, Any]:
+    try:
+        stats = lifelog.life_stats(
+            settings.db_path, kind=args.kind, name=args.name, days=args.days, tz=settings.tzinfo
+        )
+    except ValueError as exc:
+        return _tool_result(False, "get_life_stats", str(exc))
+    summary = (
+        f"{stats['count']} registro(s) em {_period_label(stats['period'])}, "
+        f"{stats['days_active']} dia(s) com registro"
+    )
+    if not stats["enough_data"]:
+        summary += "; poucos dados para tirar conclusões"
+    return _tool_result(True, "get_life_stats", summary, stats)
+
+
+def _h_productivity(settings: Settings, args: schemas.ProductivityStatsInput) -> dict[str, Any]:
+    try:
+        stats = lifelog.productivity_stats(settings.db_path, days=args.days, tz=settings.tzinfo)
+    except ValueError as exc:
+        return _tool_result(False, "get_productivity_stats", str(exc))
+    tasks, focus = stats["tasks"], stats["focus"]
+    summary = (
+        f"Em {_period_label(stats['period'])}: {tasks['completed']} tarefa(s) concluída(s), "
+        f"{tasks['created']} criada(s), {tasks['pending_now']} pendente(s) agora; "
+        f"{_fmt_num(focus['minutes'])} min de foco em {focus['sessions']} sessão(ões)"
+    )
+    return _tool_result(True, "get_productivity_stats", summary, stats)
+
+
+def _h_timeline(settings: Settings, args: schemas.ActivityTimelineInput) -> dict[str, Any]:
+    try:
+        timeline = lifelog.activity_timeline(
+            settings.db_path, days=args.days, limit=args.limit, tz=settings.tzinfo
+        )
+    except ValueError as exc:
+        return _tool_result(False, "get_activity_timeline", str(exc))
+    summary = f"{len(timeline['events'])} evento(s) em {_period_label(timeline['period'])}"
+    if timeline["truncated"]:
+        summary += " (só os mais recentes)"
+    return _tool_result(True, "get_activity_timeline", summary, timeline)
+
+
 def build_default_registry() -> dict[str, ToolSpec]:
     """Constrói o registro oficial de ferramentas permitidas."""
     specs = [
@@ -522,6 +662,61 @@ def build_default_registry() -> dict[str, ToolSpec]:
             description="Remove uma memória factual existente pelo memory_id.",
             input_model=schemas.MemoryDeleteInput,
             handler=_h_delete_memory,
+        ),
+        ToolSpec(
+            name="log_life_entry",
+            description=(
+                "Grava um registro de vida no banco: hábito feito (habit), sessão de foco em "
+                "minutos (focus), medida numérica (metric) ou anotação (note). Sem occurred_at, "
+                "vale agora; aceita 'ontem às 14h', DD/MM ou ISO, nunca no futuro."
+            ),
+            input_model=schemas.LifeLogInput,
+            handler=_h_log_life,
+        ),
+        ToolSpec(
+            name="list_life_entries",
+            description=(
+                "Lista os registros de vida gravados (mais recentes primeiro), com IDs, "
+                "filtrando por tipo, nome e janela de dias."
+            ),
+            input_model=schemas.LifeListInput,
+            handler=_h_list_life,
+        ),
+        ToolSpec(
+            name="delete_life_entry",
+            description="Exclui um único registro de vida pelo entry_id.",
+            input_model=schemas.LifeDeleteInput,
+            handler=_h_delete_life,
+        ),
+        ToolSpec(
+            name="get_life_stats",
+            description=(
+                "Estatísticas dos registros de vida em 7, 30 ou 90 dias, calculadas no banco: "
+                "contagem, total e média, dias ativos, sequência atual e melhor, por dia da "
+                "semana, por faixa do dia e por nome. enough_data=false indica poucos registros."
+            ),
+            input_model=schemas.LifeStatsInput,
+            handler=_h_life_stats,
+        ),
+        ToolSpec(
+            name="get_productivity_stats",
+            description=(
+                "Produtividade em 7, 30 ou 90 dias, calculada no banco: tarefas criadas e "
+                "concluídas (completion_rate pode passar de 1 quando se concluem tarefas "
+                "antigas), pendentes e atrasadas, lembretes, adiamentos e minutos de foco."
+            ),
+            input_model=schemas.ProductivityStatsInput,
+            handler=_h_productivity,
+        ),
+        ToolSpec(
+            name="get_activity_timeline",
+            description=(
+                "Linha do tempo do que o usuário fez em 1 a 90 dias, a partir do banco: tarefas "
+                "criadas e concluídas, lembretes feitos ou adiados, memórias salvas e registros "
+                "de vida, em ordem cronológica."
+            ),
+            input_model=schemas.ActivityTimelineInput,
+            handler=_h_timeline,
         ),
     ]
     return {spec.name: spec for spec in specs}

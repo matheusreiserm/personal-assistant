@@ -180,7 +180,8 @@ def test_create_app_fails_with_invalid_agent(
         ("geral: adiciona café", RouteDecision("geral", "prefixo explícito", "adiciona café")),
         ("  GERAL:adiciona café ", RouteDecision("geral", "prefixo explícito", "adiciona café")),
         ("adiciona café", RouteDecision("geral", "padrão", "adiciona café")),
-        ("/vida tomei o remédio", RouteDecision("geral", "padrão", "/vida tomei o remédio")),
+        ("/vida tomei o remédio", RouteDecision("vida", "prefixo explícito", "tomei o remédio")),
+        ("/fantasma tomei o remédio", RouteDecision("geral", "padrão", "/fantasma tomei o remédio")),
         ("obs: comprar pão", RouteDecision("geral", "padrão", "obs: comprar pão")),
         ("/geral", RouteDecision("geral", "padrão", "/geral")),
         ("/geralzao oi", RouteDecision("geral", "padrão", "/geralzao oi")),
@@ -191,7 +192,7 @@ def test_route_prefixes_and_default(text: str, expected: RouteDecision) -> None:
 
 
 def test_rule_of_unregistered_agent_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
-    rule = RouteRule("vida", re.compile(r"\bremedio\b"), "saúde")
+    rule = RouteRule("fantasma", re.compile(r"\bremedio\b"), "saúde")
     monkeypatch.setattr(router, "ROUTE_RULES", [rule])
     assert router.route("Tomei o REMÉDIO") == RouteDecision("geral", "padrão", "Tomei o REMÉDIO")
 
@@ -314,7 +315,13 @@ def test_agents_endpoint(client: TestClient) -> None:
                 "name": "Geral",
                 "description": specs.AGENTS["geral"].description,
                 "model_tier": "fast",
-            }
+            },
+            {
+                "id": "vida",
+                "name": "Vida",
+                "description": "Produtividade e hábitos com base nos seus registros",
+                "model_tier": "deep",
+            },
         ]
     }
     assert client.get("/api/agents", headers=CF_HEADERS).status_code == 401

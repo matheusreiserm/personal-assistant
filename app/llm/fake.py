@@ -68,6 +68,92 @@ def _split_items_pt(raw: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+_FOCUS_RE = re.compile(
+    r"\b(?:registra|anota|loga)\s+(\d+(?:[.,]\d+)?)\s*(min|mins|minutos?|h|hs|horas?)\s+de\s+"
+    r"(?:foco\s+(?:em|no|na|de)\s+)?(.+)",
+    flags=re.IGNORECASE,
+)
+_HABIT_RE = re.compile(
+    r"\bregistra\s+(?:o\s+)?h[áa]bito\s+(?:de\s+)?(.+)|\bregistra\s+que\s+(?:eu\s+)?fiz\s+(.+)",
+    flags=re.IGNORECASE,
+)
+_WEEK_RE = re.compile(r"\bcomo foi (?:a |o )?(?:minha|meu) (semana|mes|dia)\b")
+_DID_RE = re.compile(
+    r"\bo que (?:eu )?fiz\b(?:.*?\bultim[oa]s?\s+(\d+)\s+dias\b|.*?\b(semana)\b|.*?\b(hoje)\b)?"
+)
+
+
+def _clean_tail(raw: str) -> str:
+    return re.sub(r"[.!?]+$", "", raw).strip()
+
+
+def _life_command(text: str, norm: str, executor: ToolExecutor) -> ChatTurnResult | None:
+    """Comandos do agente "vida"; None quando a mensagem não é um deles."""
+    m_focus = _FOCUS_RE.search(text)
+    if m_focus:
+        amount = float(m_focus.group(1).replace(",", "."))
+        if services.normalize_text(m_focus.group(2)).startswith("h"):
+            amount *= 60
+        out = executor.execute(
+            "log_life_entry",
+            {"kind": "focus", "name": _clean_tail(m_focus.group(3)), "value": amount},
+        )
+        rec = _record_from_outcome("log_life_entry", out)
+        return ChatTurnResult(reply=f"{rec.summary}.", actions=[rec])
+
+    m_habit = _HABIT_RE.search(text)
+    if m_habit:
+        name = _clean_tail(m_habit.group(1) or m_habit.group(2) or "")
+        out = executor.execute("log_life_entry", {"kind": "habit", "name": name})
+        rec = _record_from_outcome("log_life_entry", out)
+        return ChatTurnResult(reply=f"{rec.summary}.", actions=[rec])
+
+    m_week = _WEEK_RE.search(norm)
+    if m_week:
+        days = 30 if m_week.group(1) == "mes" else 7
+        out_life = executor.execute("get_life_stats", {"days": days})
+        out_prod = executor.execute("get_productivity_stats", {"days": days})
+        recs = [
+            _record_from_outcome("get_life_stats", out_life),
+            _record_from_outcome("get_productivity_stats", out_prod),
+        ]
+        if not (out_life.get("ok") and out_prod.get("ok")):
+            return ChatTurnResult(reply="Não consegui consultar seus registros agora.", actions=recs)
+        life, prod = out_life["data"], out_prod["data"]
+        tasks, focus = prod["tasks"], prod["focus"]
+        reply = (
+            f"Nos últimos {days} dias: {life['count']} registro(s) em {life['days_active']} "
+            f"dia(s) ativo(s); {focus['minutes']:g} min de foco em {focus['sessions']} "
+            f"sessão(ões); {tasks['completed']} tarefa(s) concluída(s) de {tasks['created']} "
+            "criada(s)."
+        )
+        if not life["enough_data"]:
+            reply += " Ainda são poucos dados: registre mais para eu ver padrões."
+        return ChatTurnResult(reply=reply, actions=recs)
+
+    m_did = _DID_RE.search(norm)
+    if m_did:
+        if m_did.group(1):
+            days = max(1, min(90, int(m_did.group(1))))
+        elif m_did.group(3):
+            days = 1
+        else:
+            days = 7
+        out = executor.execute("get_activity_timeline", {"days": days})
+        rec = _record_from_outcome("get_activity_timeline", out)
+        events = out.get("data", {}).get("events", []) if out.get("ok") else []
+        if not events:
+            return ChatTurnResult(
+                reply=f"Não encontrei atividades nos últimos {days} dia(s).", actions=[rec]
+            )
+        recent = "\n• ".join(e["title"] for e in events[-5:])
+        return ChatTurnResult(
+            reply=f"Nos últimos {days} dia(s), {len(events)} atividade(s). As mais recentes:\n• {recent}",
+            actions=[rec],
+        )
+    return None
+
+
 class FakeLLMProvider(LLMProvider):
     """Interpreta comandos em português brasileiro e chama as tools reais no SQLite."""
 
@@ -94,6 +180,11 @@ class FakeLLMProvider(LLMProvider):
             )
             rec = _record_from_outcome("clear_shopping_list", out)
             return ChatTurnResult(reply=rec.summary, actions=[rec])
+
+        # 1b. Registros de vida e balanços (agente "vida")
+        life = _life_command(text, norm, executor)
+        if life is not None:
+            return life
 
         # 2. Adicionar à lista de compras
         m_add_shop = re.search(
