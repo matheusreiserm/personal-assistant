@@ -88,11 +88,411 @@ export async function renderShopping(onAuthError) {
   await refresh();
 }
 
+// --- Registro rápido (hábitos, foco, métricas e notas) ---
+const FOCUS_KEY = 'assistant_focus_timer';
+const FOCUS_NAME_KEY = 'assistant_focus_last_name';
+const FOCUS_MAX_MIN = 720;
+let focusTick = null;
+let todayRenderSeq = 0;
+
+export function stopFocusTick() {
+  if (focusTick) {
+    clearInterval(focusTick);
+    focusTick = null;
+  }
+}
+
+function readFocusTimer() {
+  try {
+    const t = JSON.parse(localStorage.getItem(FOCUS_KEY) || 'null');
+    if (t && typeof t.name === 'string' && Number.isFinite(t.startedAt)) return t;
+  } catch {}
+  return null;
+}
+
+function writeFocusTimer(timer) {
+  try {
+    if (timer) localStorage.setItem(FOCUS_KEY, JSON.stringify(timer));
+    else localStorage.removeItem(FOCUS_KEY);
+  } catch {}
+}
+
+function readStr(key) {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStr(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+function fmtElapsed(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+  const s = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${m}:${s}` : `${m}:${s}`;
+}
+
+function fmtClock(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(11, 16);
+  return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function entryTitle(e) {
+  const unit = e.unit ? ` ${e.unit}` : '';
+  if (e.kind === 'focus') return `⏱ ${e.name} · ${e.value ?? '?'} min`;
+  if (e.kind === 'habit') return `✓ ${e.name}`;
+  if (e.kind === 'metric') return `📏 ${e.name}: ${e.value ?? '?'}${unit}`;
+  if (e.kind === 'note') return `📝 ${e.note || e.name}`;
+  return `${e.name}`;
+}
+
+function lifeCard(onAuthError) {
+  const card = el('div', 'card life-card');
+  card.appendChild(el('h2', 'section-title', 'Registro rápido'));
+  const msg = el('div', 'life-msg hidden');
+  msg.setAttribute('role', 'status');
+  card.appendChild(msg);
+  let busy = false;
+
+  function say(text, kind = 'error') {
+    msg.textContent = text;
+    msg.className = `life-msg ${kind}`;
+  }
+  function clearMsg() {
+    msg.className = 'life-msg hidden';
+    msg.textContent = '';
+  }
+  function friendly(err) {
+    const text = err?.message || '';
+    // 404 genérico do FastAPI: servidor sem a API de registros
+    if (text === 'Not Found') return 'o servidor ainda não oferece registros (404).';
+    return text || 'erro desconhecido';
+  }
+  function handleError(err) {
+    if (err.message.includes('Autenticação')) onAuthError();
+    else say(`Falha ao registrar: ${friendly(err)}`);
+  }
+
+  // Envia um registro; devolve true se gravou
+  async function save(entry, okText) {
+    if (busy) return false;
+    busy = true;
+    card.classList.add('busy');
+    try {
+      await api.addLifelog(entry);
+      say(okText, 'ok');
+      refresh();
+      return true;
+    } catch (err) {
+      handleError(err);
+      return false;
+    } finally {
+      busy = false;
+      card.classList.remove('busy');
+    }
+  }
+
+  // Cronômetro de foco
+  const focusBox = el('div', 'life-section');
+  card.appendChild(focusBox);
+
+  function renderFocus() {
+    stopFocusTick();
+    focusBox.innerHTML = '';
+    focusBox.appendChild(el('div', 'life-label', 'Foco'));
+    const timer = readFocusTimer();
+    if (!timer) {
+      const form = el('form', 'inline-form');
+      const nameIn = el('input');
+      nameIn.placeholder = 'Em que você vai focar?';
+      nameIn.value = readStr(FOCUS_NAME_KEY);
+      nameIn.maxLength = 120;
+      const startBtn = el('button', 'btn-primary', '▶ Iniciar foco');
+      startBtn.type = 'submit';
+      form.append(nameIn, startBtn);
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = nameIn.value.trim();
+        if (!name) {
+          say('Diga em que você vai focar.');
+          nameIn.focus();
+          return;
+        }
+        writeStr(FOCUS_NAME_KEY, name);
+        writeFocusTimer({ name, startedAt: Date.now() });
+        clearMsg();
+        renderFocus();
+      });
+      focusBox.appendChild(form);
+      return;
+    }
+
+    const box = el('div', 'focus-timer');
+    const info = el('div', 'focus-info');
+    info.append(
+      el('div', 'row-title', timer.name),
+      el('div', 'row-meta', `Desde ${fmtClock(new Date(timer.startedAt).toISOString())}`)
+    );
+    const clock = el('div', 'focus-clock', fmtElapsed(Date.now() - timer.startedAt));
+    const acts = el('div', 'row-actions');
+    const doneBtn = el('button', 'btn-small btn-primary', '■ Concluir');
+    doneBtn.type = 'button';
+    const cancelBtn = el('button', 'btn-small btn-secondary', 'Cancelar');
+    cancelBtn.type = 'button';
+    acts.append(doneBtn, cancelBtn);
+    box.append(info, clock, acts);
+    focusBox.appendChild(box);
+
+    focusTick = setInterval(() => {
+      // Sai sozinho se a aba mudou ou o card foi redesenhado
+      if (!clock.isConnected || state.activeTab !== 'today') {
+        stopFocusTick();
+        return;
+      }
+      clock.textContent = fmtElapsed(Date.now() - timer.startedAt);
+    }, 1000);
+
+    doneBtn.onclick = async () => {
+      const elapsed = Date.now() - timer.startedAt;
+      if (elapsed < 60000) {
+        writeFocusTimer(null);
+        renderFocus();
+        say('Foco muito curto (menos de 1 min): não registrado.', 'warn');
+        return;
+      }
+      let minutes = Math.max(1, Math.round(elapsed / 60000));
+      let note = '';
+      if (minutes > FOCUS_MAX_MIN) {
+        minutes = FOCUS_MAX_MIN;
+        note = ` (limite de ${FOCUS_MAX_MIN} min)`;
+      }
+      doneBtn.disabled = true;
+      const ok = await save(
+        {
+          kind: 'focus',
+          name: timer.name,
+          value: minutes,
+          unit: 'min',
+          occurred_at: new Date(timer.startedAt).toISOString(),
+        },
+        `Foco registrado: ${timer.name}, ${minutes} min${note}.`
+      );
+      if (ok) {
+        writeFocusTimer(null);
+        renderFocus();
+      } else {
+        doneBtn.disabled = false;
+      }
+    };
+    cancelBtn.onclick = () => {
+      writeFocusTimer(null);
+      renderFocus();
+      say('Sessão de foco descartada.', 'warn');
+    };
+  }
+
+  // Hábito
+  const habitBox = el('div', 'life-section');
+  habitBox.appendChild(el('div', 'life-label', 'Hábito'));
+  const hForm = el('form', 'inline-form');
+  const hName = el('input');
+  hName.placeholder = 'Hábito (ex.: beber água)';
+  hName.maxLength = 120;
+  const hBtn = el('button', 'btn-primary', '✓ Feito');
+  hBtn.type = 'submit';
+  hForm.append(hName, hBtn);
+  const chips = el('div', 'life-chips');
+  habitBox.append(hForm, chips);
+  card.appendChild(habitBox);
+
+  hForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = hName.value.trim();
+    if (!name) {
+      say('Escreva o nome do hábito.');
+      return;
+    }
+    if (await save({ kind: 'habit', name }, `Hábito registrado: ${name}.`)) hName.value = '';
+  });
+
+  // Outro registro: métrica ou nota
+  const otherBox = el('div', 'life-section');
+  otherBox.appendChild(el('div', 'life-label', 'Outro registro'));
+  const oForm = el('form', 'inline-form');
+  const kindSel = el('select');
+  for (const [v, label] of [
+    ['metric', 'Métrica'],
+    ['note', 'Nota'],
+  ]) {
+    const opt = el('option', '', label);
+    opt.value = v;
+    kindSel.appendChild(opt);
+  }
+  const oName = el('input');
+  oName.maxLength = 120;
+  const oValue = el('input', 'life-num');
+  // Texto com teclado decimal: aceita vírgula (type=number recusa "71,5" em alguns navegadores)
+  oValue.inputMode = 'decimal';
+  oValue.placeholder = 'Valor';
+  const oUnit = el('input', 'life-unit');
+  oUnit.placeholder = 'Unidade';
+  oUnit.maxLength = 30;
+  const oNote = el('input');
+  oNote.placeholder = 'Texto da nota';
+  oNote.maxLength = 2000;
+  const oBtn = el('button', 'btn-primary', 'Registrar');
+  oBtn.type = 'submit';
+  oForm.append(kindSel, oName, oValue, oUnit, oNote, oBtn);
+  otherBox.appendChild(oForm);
+  card.appendChild(otherBox);
+
+  function syncKind() {
+    const metric = kindSel.value === 'metric';
+    oName.placeholder = metric ? 'Nome (ex.: peso)' : 'Assunto (opcional)';
+    oValue.classList.toggle('hidden', !metric);
+    oUnit.classList.toggle('hidden', !metric);
+    oNote.classList.toggle('hidden', metric);
+  }
+  kindSel.addEventListener('change', syncKind);
+  syncKind();
+
+  oForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = oName.value.trim();
+    if (kindSel.value === 'metric') {
+      const raw = oValue.value.trim().replace(',', '.');
+      const value = Number(raw);
+      if (!name || !raw || !Number.isFinite(value)) {
+        say('Métrica precisa de nome e valor numérico.');
+        return;
+      }
+      const entry = { kind: 'metric', name, value };
+      const unit = oUnit.value.trim();
+      if (unit) entry.unit = unit;
+      if (await save(entry, `Métrica registrada: ${name} = ${value}${unit ? ` ${unit}` : ''}.`)) {
+        oName.value = '';
+        oValue.value = '';
+        oUnit.value = '';
+      }
+    } else {
+      const note = oNote.value.trim();
+      if (!note) {
+        say('Escreva o texto da nota.');
+        return;
+      }
+      if (await save({ kind: 'note', name: name || 'nota', note }, 'Nota registrada.')) {
+        oName.value = '';
+        oNote.value = '';
+      }
+    }
+  });
+
+  // Resumo e registros de hoje
+  const summaryBox = el('div', 'life-section');
+  summaryBox.appendChild(el('div', 'life-label', 'Hoje'));
+  const summary = el('div', 'life-summary', 'Carregando…');
+  const list = el('div', 'list-stack');
+  summaryBox.append(summary, list);
+  card.appendChild(summaryBox);
+
+  async function refresh() {
+    const [todayRes, entriesRes, habitsRes] = await Promise.allSettled([
+      api.getLifeToday(),
+      api.getLifelog({ days: 1, limit: 50 }),
+      api.getLifelog({ kind: 'habit', days: 30, limit: 100 }),
+    ]);
+    const failed = [todayRes, entriesRes, habitsRes].find((r) => r.status === 'rejected');
+    if (failed) {
+      if (failed.reason?.message?.includes('Autenticação')) {
+        onAuthError();
+        return;
+      }
+      say(`Registros indisponíveis: ${friendly(failed.reason)}`);
+    }
+
+    if (todayRes.status === 'fulfilled') {
+      const t = todayRes.value;
+      const sessions = Number(t.focus_sessions || 0);
+      const habits = Array.isArray(t.habits_done) && t.habits_done.length ? t.habits_done.join(', ') : 'nenhum';
+      summary.textContent =
+        `Foco hoje: ${t.focus_minutes ?? 0} min (${sessions} ${sessions === 1 ? 'sessão' : 'sessões'})` +
+        ` · Hábitos: ${habits}`;
+    } else {
+      summary.textContent = 'Resumo indisponível.';
+    }
+
+    list.innerHTML = '';
+    if (entriesRes.status === 'fulfilled') {
+      const entries = entriesRes.value.entries || [];
+      if (!entries.length) list.appendChild(el('div', 'empty-state', 'Nenhum registro hoje.'));
+      for (const entry of entries) {
+        const row = el('div', 'row-item');
+        const main = el('div', 'row-main');
+        const meta = [fmtClock(entry.occurred_at)];
+        if (entry.kind === 'note' && entry.name && entry.name !== 'nota') meta.push(entry.name);
+        else if (entry.note && entry.kind !== 'note') meta.push(entry.note);
+        main.append(el('div', 'row-title', entryTitle(entry)), el('div', 'row-meta', meta.join(' · ')));
+        const del = el('button', 'btn-small btn-danger', '✕');
+        del.type = 'button';
+        del.title = 'Apagar registro';
+        del.onclick = async () => {
+          del.disabled = true;
+          try {
+            await api.deleteLifelog(entry.id);
+            clearMsg();
+            refresh();
+          } catch (err) {
+            del.disabled = false;
+            handleError(err);
+          }
+        };
+        row.append(main, del);
+        list.appendChild(row);
+      }
+    }
+
+    chips.innerHTML = '';
+    if (habitsRes.status === 'fulfilled') {
+      const seen = new Set();
+      for (const entry of habitsRes.value.entries || []) {
+        const name = (entry.name || '').trim();
+        if (!name || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        const chip = el('button', 'chip', `✓ ${name}`);
+        chip.type = 'button';
+        chip.title = `Registrar "${name}" agora`;
+        chip.onclick = () => save({ kind: 'habit', name }, `Hábito registrado: ${name}.`);
+        chips.appendChild(chip);
+        if (seen.size >= 5) break;
+      }
+    }
+  }
+
+  renderFocus();
+  return { card, refresh };
+}
+
 export async function renderToday(onAuthError) {
   const view = document.getElementById('view-today');
+  stopFocusTick();
+  const seq = ++todayRenderSeq;
   view.innerHTML = '';
+  // O card de registros fica no topo e falha sozinho, sem derrubar lembretes e tarefas
+  const life = lifeCard(onAuthError);
+  view.appendChild(life.card);
+  life.refresh().catch(() => {});
   try {
     const data = await api.getToday();
+    if (seq !== todayRenderSeq) return;
     const sections = [
       { label: `Hoje (${data.today.date})`, bucket: data.today },
       { label: `Amanhã (${data.tomorrow.date})`, bucket: data.tomorrow },
@@ -163,6 +563,9 @@ export async function renderToday(onAuthError) {
     }
   } catch (err) {
     if (err.message.includes('Autenticação')) onAuthError();
+    else if (seq === todayRenderSeq) {
+      view.appendChild(el('div', 'empty-state', `Erro ao carregar lembretes e tarefas: ${err.message}`));
+    }
   }
 }
 
@@ -580,6 +983,7 @@ export async function renderDiagnostics(onAuthError) {
 
 export async function renderTab(tab, onAuthError) {
   state.activeTab = tab;
+  if (tab !== 'today') stopFocusTick();
   if (tab === 'shopping') return renderShopping(onAuthError);
   if (tab === 'today') return renderToday(onAuthError);
   if (tab === 'tasks') return renderTasks(onAuthError);

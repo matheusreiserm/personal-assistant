@@ -95,6 +95,35 @@ function resolveMessagePersona(personaId) {
   return state.activePersona;
 }
 
+// Nomes dos agentes para o selo; carrega uma vez e, se falhar, tenta de novo no próximo loadChat
+let agentsPromise = null;
+function ensureAgents() {
+  if (!agentsPromise) {
+    agentsPromise = api
+      .getAgents()
+      .then((data) => {
+        const names = {};
+        for (const a of data.agents || []) if (a && a.id) names[a.id] = a.name || a.id;
+        state.agentNames = names;
+      })
+      .catch(() => {
+        agentsPromise = null;
+      });
+  }
+  return agentsPromise;
+}
+
+function agentBadge(agentId) {
+  if (!agentId || agentId === 'geral') return null;
+  const name = state.agentNames[agentId];
+  if (!name) return null;
+  const badge = document.createElement('span');
+  badge.className = 'agent-badge';
+  badge.textContent = name;
+  badge.title = `Respondido pelo agente ${name}`;
+  return badge;
+}
+
 function appendMessage(container, msg, explicitPersona = null) {
   const isUser = msg.role === 'user';
   const row = document.createElement('div');
@@ -111,6 +140,8 @@ function appendMessage(container, msg, explicitPersona = null) {
   const el = document.createElement('div');
   el.className = `msg ${isUser ? 'user' : 'assistant'}`;
   el.textContent = msg.content || '';
+  const badge = isUser ? null : agentBadge(msg.agent_id);
+  if (badge) el.prepend(badge);
 
   if (Array.isArray(msg.actions) && msg.actions.length > 0) {
     const pills = document.createElement('div');
@@ -196,7 +227,7 @@ export async function loadChat(onAuthError, onPersonaSync) {
   const box = document.getElementById('chat-messages');
   const banner = document.getElementById('gemini-banner');
   try {
-    const data = await api.getChat();
+    const [data] = await Promise.all([api.getChat(), ensureAgents()]);
     if (Array.isArray(data.personas)) state.personas = data.personas;
     if (data.active_persona && onPersonaSync) {
       onPersonaSync(data.active_persona);
@@ -246,7 +277,7 @@ export function initChat(onAuthError, onDataChanged, onPersonaSync) {
       const replyPersona = res.persona || state.activePersona;
       appendMessage(
         box,
-        { role: 'assistant', content: res.reply, actions: res.actions || [] },
+        { role: 'assistant', content: res.reply, actions: res.actions || [], agent_id: res.agent_id },
         replyPersona
       );
       speakReply(res.reply, replyPersona, false);
