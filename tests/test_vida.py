@@ -84,7 +84,7 @@ def executor(test_settings: Settings, clock: datetime) -> ToolExecutor:
 def test_life_tools_are_in_the_default_registry_and_geral_keeps_all() -> None:
     registry = build_default_registry()
     assert set(LIFE_TOOLS) <= set(registry)
-    assert len(registry) == 28
+    assert len(registry) == 33
     assert specs.AGENTS["geral"].tool_names is None  # todas, inclusive as novas
 
 

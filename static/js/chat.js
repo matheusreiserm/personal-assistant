@@ -124,6 +124,28 @@ function agentBadge(agentId) {
   return badge;
 }
 
+// Texto com URLs http(s) viram links; só nós de texto e <a> (nunca innerHTML)
+const URL_RE = /https?:\/\/[^\s<>"']+/g;
+
+function renderLinkedText(el, text) {
+  let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    let url = m[0];
+    const trail = url.match(/[.,;:!?)\]]+$/);
+    if (trail) url = url.slice(0, -trail[0].length);
+    if (!url) continue;
+    if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const a = document.createElement('a');
+    a.href = url;
+    a.textContent = url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    el.appendChild(a);
+    last = m.index + url.length;
+  }
+  if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+}
+
 function appendMessage(container, msg, explicitPersona = null) {
   const isUser = msg.role === 'user';
   const row = document.createElement('div');
@@ -139,7 +161,8 @@ function appendMessage(container, msg, explicitPersona = null) {
 
   const el = document.createElement('div');
   el.className = `msg ${isUser ? 'user' : 'assistant'}`;
-  el.textContent = msg.content || '';
+  if (isUser) el.textContent = msg.content || '';
+  else renderLinkedText(el, msg.content || '');
   const badge = isUser ? null : agentBadge(msg.agent_id);
   if (badge) el.prepend(badge);
 
