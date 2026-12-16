@@ -1,0 +1,32 @@
+[project]
+name = "personal-assistant"
+version = "0.1.0"
+description = "Assistente pessoal doméstico em pt-BR: FastAPI + SQLite + PWA, com Gemini e vigia de lembretes."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+# Dependências ficam em requirements.txt (runtime) e requirements-dev.txt (testes e lint).
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = [".venv", "data", "tools"]
+
+[tool.ruff.lint]
+# F: pyflakes; E4/E7/E9: erros de pycodestyle que não dependem de formatação;
+# I: ordem dos imports; UP: sintaxe moderna para 3.11; B: armadilhas comuns (bugbear).
+select = ["F", "E4", "E7", "E9", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# conftest ajusta sys.path antes de importar o pacote app
+"tests/conftest.py" = ["E402"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Padrão do FastAPI: Depends/Query nos valores padrão dos parâmetros
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.params.Depends", "fastapi.params.Query"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

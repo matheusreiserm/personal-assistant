@@ -11,3 +11,11 @@ Thumbs.db
 
 # Avatares pessoais: ficam só na máquina local
 static/avatars/
+
+# Personas locais, cache do ruff e áudio gerado
+config/personas.local.toml
+.ruff_cache/
+*.mp3
+*.wav
+*.m4a
+*.ogg

@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Instalar o ruff (mesma faixa do requirements-dev.txt)
+        run: python -m pip install "$(grep -E '^ruff' requirements-dev.txt)"
+      - name: ruff check
+        run: ruff check --output-format=github .
+      # ruff format --check fica de fora até o código ser formatado de uma vez
+      # (hoje 19 de 39 arquivos seriam reformatados).
+
+  test:
+    name: Testes (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.14"]
+    env:
+      ASSISTANT_LLM_PROVIDER: fake
+      GEMINI_API_KEY: ""
+      WATCHDOG_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+      - name: pytest
+        run: python -m pytest -q
+      - name: E2E com Uvicorn real
+        run: python scripts/verify_e2e.py

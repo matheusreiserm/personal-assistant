@@ -1,12 +1,13 @@
-fastapi
-uvicorn
-pydantic
-google-genai
-python-dotenv
-tzdata
-segno
-pillow
-edge-tts
-pytest
-httpx
+# Dependências de execução (faixas: mínimo testado, teto na próxima versão major).
+# Para testes e lint: pip install -r requirements-dev.txt
+fastapi>=0.165,<1
+uvicorn>=0.55,<1
+pydantic>=2.14,<3
+google-genai>=3.6,<4
+python-dotenv>=1.2,<2
+tzdata>=2026.6
+segno>=1.6,<2
+pillow>=13,<14
+edge-tts>=7.4,<8
+httpx>=0.29,<1
 imageio-ffmpeg>=0.6,<1
