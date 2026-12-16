@@ -11,3 +11,4 @@ pillow>=13,<14
 edge-tts>=7.4,<8
 httpx>=0.29,<1
 imageio-ffmpeg>=0.6,<1
+spotipy>=2.25,<3

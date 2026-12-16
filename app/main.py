@@ -16,7 +16,7 @@ from app.agents.specs import validate_agents
 from app.auth import RateLimiter
 from app.config import BASE_DIR, Settings
 from app.db import init_db
-from app.llm import FakeLLMProvider, GeminiProvider, LLMProvider
+from app.llm import FakeLLMProvider, GeminiProvider, LLMProvider, OllamaProvider
 from app.routes.api import router as api_router
 from app.routes.reader import router as reader_router
 from app.tools import ToolExecutor
@@ -25,8 +25,11 @@ STATIC_DIR = BASE_DIR / "static"
 
 
 def _select_default_provider(settings: Settings) -> LLMProvider:
-    if os.getenv("ASSISTANT_LLM_PROVIDER", "").strip().lower() == "fake":
+    provider = os.getenv("ASSISTANT_LLM_PROVIDER", "").strip().lower()
+    if provider == "fake":
         return FakeLLMProvider()
+    if provider == "ollama":
+        return OllamaProvider(settings)
     return GeminiProvider(settings)
 
 
