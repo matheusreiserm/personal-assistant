@@ -221,12 +221,39 @@ def _v4_alerts_and_confirmations(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_pending_actions_status ON pending_actions(status, id)")
 
 
+def _v5_life_log(conn: sqlite3.Connection) -> None:
+    # Registros de vida (hábitos, foco, métricas, notas) consultados pelo agente "vida".
+    # import_key UNIQUE aceita vários NULL: só as linhas importadas têm chave.
+    conn.execute(
+        """
+        CREATE TABLE life_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK (kind IN ('habit', 'focus', 'metric', 'note')),
+            name TEXT NOT NULL,
+            name_norm TEXT NOT NULL,
+            value REAL,
+            unit TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            occurred_at TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'chat' CHECK (source IN ('chat', 'tab', 'import')),
+            import_key TEXT UNIQUE,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX idx_life_log_kind_name_time ON life_log(kind, name_norm, occurred_at)"
+    )
+    conn.execute("CREATE INDEX idx_life_log_time ON life_log(occurred_at)")
+
+
 # Cada migração roda numa transação própria junto com o registro da versão.
 # Use conn.execute: executescript faz COMMIT implícito e quebraria a atomicidade.
 MIGRATIONS: dict[int, Migration] = {
     2: _v2_chat_persona,
     3: _v3_telemetry,
     4: _v4_alerts_and_confirmations,
+    5: _v5_life_log,
 }
 
 SCHEMA_VERSION = max(MIGRATIONS)

@@ -78,14 +78,14 @@ def test_database_at_v2_only_receives_newer_migrations(tmp_path: Path) -> None:
         )
         conn.execute(
             "INSERT INTO chat_messages (role, content, persona_id, created_at) "
-            "VALUES ('user', 'Painho, oi', 'lule', '2026-11-30T22:00:00-03:00')"
+            "VALUES ('user', 'Oi, assistente', 'assistente', '2026-11-30T22:00:00-03:00')"
         )
 
     newer = [v for v in sorted(db.MIGRATIONS) if v > 2]
     assert db.init_db(db_path) == newer
     assert _versions(db_path) == [2, *newer]
     with _raw(db_path) as conn:
-        assert conn.execute("SELECT persona_id FROM chat_messages").fetchall() == [("lule",)]
+        assert conn.execute("SELECT persona_id FROM chat_messages").fetchall() == [("assistente",)]
 
 
 def test_pre_persona_database_gains_column_and_keeps_messages(tmp_path: Path) -> None:
@@ -128,6 +128,38 @@ def test_v3_adds_telemetry_tables_and_chat_columns(tmp_path: Path) -> None:
         )
         conn.execute("DELETE FROM agent_runs WHERE id = ?", (run_id,))
         assert conn.execute("SELECT COUNT(*) FROM tool_calls").fetchone() == (0,)
+
+
+def test_v5_creates_life_log_with_checks_and_nullable_unique_key(tmp_path: Path) -> None:
+    db_path = tmp_path / "v5.db"
+    with _raw(db_path) as conn:
+        conn.executescript(db.SCHEMA_SQL_V1)
+        conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (4, 'x')")
+
+    assert db.init_db(db_path) == [v for v in sorted(db.MIGRATIONS) if v > 4]
+    insert = (
+        "INSERT INTO life_log (kind, name, name_norm, value, occurred_at, source, import_key, "
+        "created_at) VALUES (?, 'Leitura', 'leitura', 1, '2026-12-16T10:00:00-03:00', ?, ?, 'x')"
+    )
+    with _raw(db_path) as conn:
+        assert "life_log" in _tables(conn)
+        indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert {"idx_life_log_kind_name_time", "idx_life_log_time"} <= indexes
+        # Vários NULL em import_key são permitidos
+        conn.execute(insert, ("habit", "chat", None))
+        conn.execute(insert, ("habit", "tab", None))
+        conn.execute(insert, ("focus", "import", "chave-1"))
+        row = conn.execute(
+            "SELECT unit, note, source FROM life_log WHERE import_key IS NULL ORDER BY id LIMIT 1"
+        ).fetchone()
+        assert row == ("", "", "chat")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(insert, ("metric", "import", "chave-1"))
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(insert, ("sono", "chat", None))
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(insert, ("habit", "api", None))
+        assert conn.execute("SELECT COUNT(*) FROM life_log").fetchone() == (3,)
 
 
 def test_init_db_is_idempotent(tmp_path: Path) -> None:
