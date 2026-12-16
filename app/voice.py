@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -129,18 +130,42 @@ class DesktopVoiceSpeaker:
         except Exception:
             self._proc = None
 
-    def speak(self, text: str, persona_id: str = DEFAULT_PERSONA_ID) -> None:
+    def speak(
+        self,
+        text: str,
+        persona_id: str = DEFAULT_PERSONA_ID,
+        on_done: Callable[[], None] | None = None,
+    ) -> None:
+        """Fala sem bloquear; `on_done` é chamado (em outra thread) quando a fala acaba,
+        falha ou é interrompida, e também quando não há nada a falar."""
+
+        def done() -> None:
+            if on_done is not None:
+                try:
+                    on_done()
+                except Exception:
+                    pass
+
         if sys.platform != "win32":
+            done()
             return
         clean = _clean_text_for_speech(text)
         if not clean:
+            done()
             return
         self.stop()
         with self._lock:
             my_gen = self._generation
 
         def worker() -> None:
+            try:
+                play()
+            finally:
+                done()
+
+        def play() -> None:
             tmp_path: Path | None = None
+            fallback: subprocess.Popen[str] | None = None
             try:
                 mp3_bytes = synthesize_neural_mp3(clean, persona_id=persona_id)
                 with self._lock:
@@ -166,11 +191,17 @@ class DesktopVoiceSpeaker:
                 with self._lock:
                     if my_gen == self._generation:
                         self._speak_sapi_fallback(clean, persona_id)
+                        fallback = self._proc
             finally:
                 if tmp_path and tmp_path.exists():
                     try:
                         tmp_path.unlink()
                     except Exception:
                         pass
+            if fallback is not None:
+                try:
+                    fallback.wait(timeout=120)
+                except Exception:
+                    pass
 
         threading.Thread(target=worker, daemon=True).start()
