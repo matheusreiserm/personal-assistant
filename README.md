@@ -211,7 +211,7 @@ that starts with an alias). Only use Reader voices that you have the right to us
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                   # 319 tests, offline, no API key needed
+python -m pytest                   # 322 tests, offline, no API key needed
 python scripts/verify_e2e.py       # real Uvicorn server with the fake provider, including a restart
 python scripts/verify_e2e.py --live-gemini   # same flow against the real Gemini API
 ruff check .

@@ -115,4 +115,4 @@ nodes:
       - "CI no GitHub Actions: ruff check + pytest e verify_e2e.py em Ubuntu e Windows, Python 3.11 e 3.14"
       - "iniciar.sh para macOS/Linux; avatares e personas pessoais fora do Git"
       - "README em ingles e portugues, ARCHITECTURE.md revisado, CHANGELOG.md e ROADMAP.md"
-      - "319 testes passando"
+      - "322 testes passando"

@@ -59,7 +59,7 @@ Changes that touch several modules or need a design discussion first.
   `-transparentcolor` and on `winmm` for audio, so `iniciar.sh` rejects the `flutuante`
   mode. A cross-platform version needs another way to draw the cut-out avatar and to
   play audio.
-- **Automated UI tests.** The 319 tests in `tests/` cover the API, the services and the
+- **Automated UI tests.** The 322 tests in `tests/` cover the API, the services and the
   agents, but nothing exercises `static/js/`. A small browser suite (for example
   Playwright against the fake provider) for login, chat, confirmations and alerts would
   catch frontend regressions. It could run as a separate CI job.

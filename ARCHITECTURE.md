@@ -312,9 +312,12 @@ nasce com vigia, revisão e retenção desligados, o que mantém os testes deter
   que o limite (com as `tool_calls`, por cascata), alertas fechados mais antigos que o
   limite (menos as revisões semanais) e `pending_actions` resolvidas há mais de 30
   dias. Sem `VACUUM`.
-- **Entrega:** `GET /api/alerts`; a PWA mostra a faixa no topo e o marcador na aba Hoje;
-  a janela flutuante mostra um cartão e o selo "⏰ N alertas". Ambas consultam a cada
-  30 s, anunciam cada alerta uma vez e só falam lembretes, atrasadas e resumo.
+- **Entrega:** `GET /api/alerts` devolve os pendentes com os lembretes vencidos primeiro
+  e o resto em ordem de chegada (a faixa e o cartão mostram o primeiro da lista); a PWA
+  mostra a faixa no topo e o marcador na aba Hoje; a janela flutuante mostra um cartão e
+  o selo "⏰ N alertas". Ambas consultam a cada 30 s (com o tick de 60 s, um alerta pode
+  levar até ~1,5 min para aparecer), anunciam cada alerta uma vez e só falam lembretes,
+  atrasadas e resumo.
 
 ## 11. Registros de vida
 
@@ -371,6 +374,8 @@ alias `/static/avatars/{arquivo}`.
 (id ou apelido), a velocidade (0,5 a 2) e o formato. O ID da voz vem da variável
 `voice_env` da persona (ou de `voice_id`); o servidor pede PCM ao Fish Audio e devolve
 PCM ou MP3 (via `imageio-ffmpeg`). O navegador junta os trechos num único arquivo.
+Ordem dos erros, sem chamar a rede: persona sem voz do Leitor → 400; `FISH_API_KEY` ou
+`FISH_MODEL` ausente/inválido → 503; ID da voz ausente ou fora do formato (32 hex) → 400.
 
 ## 14. Configuração
 
@@ -404,7 +409,7 @@ exige limpar o cache.
   `python -m app.desktop_widget`.
 - **macOS/Linux:** `iniciar.sh [local|iphone]`; `cloudflared` no PATH ou em
   `tools/cloudflared`. A janela flutuante não existe fora do Windows.
-- **Testes:** `python -m pytest` (319 testes, offline, sem chave; provedor falso e banco
+- **Testes:** `python -m pytest` (322 testes, offline, sem chave; provedor falso e banco
   temporário) e `python scripts/verify_e2e.py` (Uvicorn real, 8 comandos, auth externo e
   persistência após reinício; `--live-gemini` usa o Gemini real).
 - **Lint:** `ruff check .` (regras em `pyproject.toml`). `ruff format` ainda não foi

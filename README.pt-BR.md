@@ -211,7 +211,7 @@ que comece pelo apelido). Use no Leitor apenas vozes que você tem direito de us
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                   # 319 testes, offline, sem chave de API
+python -m pytest                   # 322 testes, offline, sem chave de API
 python scripts/verify_e2e.py       # servidor Uvicorn real com o provedor falso, inclusive reinício
 python scripts/verify_e2e.py --live-gemini   # o mesmo fluxo com o Gemini real
 ruff check .
