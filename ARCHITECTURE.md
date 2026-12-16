@@ -60,10 +60,10 @@ personal-assistant/
 │       ├── gemini.py       # GeminiProvider com cadeia de modelos e fallback
 │       └── fake.py         # Provedor determinístico offline
 ├── config/
-│   └── personas.toml       # Persona neutra versionada (personas.local.toml fica fora do Git)
+│   └── personas.toml       # Personas Zico pelado e Lule/Painho (um personas.local.toml opcional fica fora do Git)
 ├── static/
 │   ├── index.html, styles.css, manifest.webmanifest, sw.js, ícones
-│   ├── avatars/            # Imagens das personas (ignorada pelo Git)
+│   ├── avatars/            # zico_pelado.png e painho.png
 │   └── js/                 # api, state, chat, tabs, alerts, reader, app
 ├── scripts/
 │   ├── importar_life_log.py  # Importação de registros de vida (CSV/JSON)
@@ -172,8 +172,6 @@ ISO-8601 com offset local (`services.parse_pt_date`, `parse_pt_remind_at` e
 
 ## 6. Segurança e autenticação
 
-Resumo; a política completa está em [SECURITY.md](SECURITY.md).
-
 - **Sem PIN só no localhost estrito:** `REQUIRE_AUTH_LOCAL=false` **e** cliente
   loopback (`127.0.0.1`, `::1`, `localhost`, `testclient`) **e** nenhum cabeçalho de
   proxy (`CF-Connecting-IP`, `X-Forwarded-For`, `Forwarded`, `X-Real-IP`) **e** esquema
@@ -208,7 +206,10 @@ Resumo; a política completa está em [SECURITY.md](SECURITY.md).
 
 ## 8. Personas, agentes e roteador
 
-**Personas** (`app/personas.py`) decidem quem fala e com que tom. O arquivo é escolhido
+**Personas** (`app/personas.py`) decidem quem fala e com que tom. As do projeto são
+`zico_pelado` (padrão) e `lule` ("Painho"), definidas em `config/personas.toml`, com os
+avatares em `static/avatars/` e a voz Lula do Leitor (`FISH_LULA_ID`, com o ID do perfil
+gravado como reserva). O arquivo é escolhido
 nesta ordem: variável de ambiente `PERSONAS_FILE` → chave `PERSONAS_FILE` do `.env` →
 `config/personas.local.toml` → `config/personas.toml`. Campos: `id`, `name`, `label`,
 `aliases`, `avatar`, `initials`, `style`, `[persona.voice]` (`rate`, `pitch`,
@@ -381,7 +382,7 @@ Ordem dos erros, sem chamar a rede: persona sem voz do Leitor → 400; `FISH_API
 
 `Settings.from_env()` (`app/config.py`) lê o `.env` da raiz sem sobrescrever o ambiente
 e limita os inteiros às faixas válidas (valor inválido vira o padrão). A tabela completa
-de variáveis, padrões e faixas está no [README.md](README.md#configuration). Exceção
+de variáveis, padrões e faixas está no [README.md](README.md#configuração). Exceção
 conhecida: `app/routes/reader.py` lê `FISH_API_KEY` e `FISH_MODEL` direto do ambiente.
 
 ## 15. Frontend

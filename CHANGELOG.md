@@ -7,9 +7,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The project is personal again, not open source: LICENSE, SECURITY.md, CONTRIBUTING.md,
+  CODE_OF_CONDUCT.md, the issue/PR templates and the English README were removed; the
+  README is in Portuguese.
+- `config/personas.toml` ships the two personal personas (Zico pelado, default, and
+  Lule/Painho) with their avatars in `static/avatars/` and the Reader voices
+  (`FISH_LULA_ID`, `FISH_ZICO_ID`), instead of the neutral persona.
+
 ## [0.1.0] - 2026-12-16
 
-First public release.
+First release with F0–F5.
 
 ### Added
 

@@ -1,74 +1,71 @@
 # personal-assistant
 
-[Leia em português](README.pt-BR.md)
+Assistente pessoal doméstico em **português do Brasil**, que roda no seu computador. Um
+único processo Python (FastAPI + Uvicorn + SQLite) serve uma API REST e uma PWA
+instalável no navegador do PC e no iPhone. Você conversa com ele no chat, e ele cuida da
+lista de compras, das tarefas, dos lembretes, do estoque de alimentos, da memória de
+fatos pessoais e dos registros de vida (hábitos, sessões de foco, métricas e notas).
 
-A small, self-hosted home assistant that speaks **Brazilian Portuguese**. One Python
-process (FastAPI + Uvicorn + SQLite) serves a REST API and an installable PWA for the
-desktop browser and the iPhone. You talk to it in a chat, and it keeps your shopping
-list, tasks, reminders, pantry, personal facts and life logs (habits, focus sessions,
-metrics, notes).
+O modelo de linguagem (Google Gemini) só pode acionar **28 ferramentas tipadas**; nunca
+executa SQL nem comandos de shell. Sem chave de API o chat fica desligado, mas todas as
+outras abas funcionam localmente.
 
-The language model (Google Gemini) can only call **28 typed tools**. It never runs SQL
-or shell commands. Without an API key the chat is off, but every other tab still works
-locally.
+## Capturas de tela
 
-The user interface, the prompts and the messages are in pt-BR. The code comments and
-`ARCHITECTURE.md` are in Portuguese as well.
-
-## Screenshots
-
-Coming soon. The planned files are `docs/screenshots/chat.png`,
-`docs/screenshots/today.png`, `docs/screenshots/diagnostics.png` and
+Em breve. Os arquivos previstos são `docs/screenshots/chat.png`,
+`docs/screenshots/today.png`, `docs/screenshots/diagnostics.png` e
 `docs/screenshots/floating-window.png`.
 
-## Features
+## Funcionalidades
 
-- **Chat** in pt-BR, backed by Gemini with function calling. Every action shows up as a
-  pill under the reply. Hidden `[registro]` lines with the IDs of earlier actions go into
-  the history sent to the model, so "remove the second one" points at the right item.
-- **Two agents and a rule-based router.** `geral` handles household requests with all
-  tools. `vida` handles productivity and habits with a subset of tools, the "deep" model
-  tier and a context block with your personal rules and today's logs. A `/vida`, `@vida`
-  or `vida:` prefix forces the agent.
-- **Tabs:** Chat, Today (with a quick log: focus timer, habits, metrics, notes), Tasks,
-  Shopping, Pantry (fridge, freezer, cupboard, larder), Memory and Reader. The 🩺 button
-  opens a read-only Diagnostics panel.
-- **Reminders that fire.** A background watchdog checks every minute. It raises alerts
-  for due reminders, sends a daily digest (default 8:00) and an overdue-tasks notice
-  (default 17:00), and reports health problems. Reminder alerts can be snoozed (10 min,
-  1 h, tomorrow 9:00) or rescheduled from the chat.
-- **Weekly review.** Once a week (default Sunday 19:00) the server computes the week's
-  numbers and makes one model call, with no tools, to write the review. The review
-  compares itself with the previous one.
-- **Server-side confirmation.** Clearing the shopping list never runs from the model
-  alone. The server stores a pending action and runs it only after the Confirm button or
-  a short "sim". Pending actions expire after 10 minutes.
-- **Life logs:** habits, focus minutes, metrics and notes, with stats by hour band,
-  weekday and streak, productivity numbers and an activity timeline. You can import
-  history from CSV or JSON with `scripts/importar_life_log.py`.
-- **Personas** in a TOML file: name, aliases, avatar, tone of voice, synthetic voice and
-  Reader voice. The repository ships one neutral persona. Your own personas go in a
-  local file that Git ignores.
-- **Voice:** dictation with the browser's speech recognition, replies read aloud through
-  edge-tts (`POST /api/tts`), and a **Reader** tab that turns pasted text into MP3 or WAV
-  with Fish Audio.
-- **Floating window on Windows:** an always-on-top avatar with a compact chat, alerts and
-  voice (Tkinter).
-- **iPhone access** through a Cloudflare quick tunnel, with a QR code in the terminal and
-  PIN login.
-- **Local telemetry:** every model turn is stored in `agent_runs` and `tool_calls`. The
-  rotating log `data/logs/assistant.log` holds metadata only.
+- **Chat** em pt-BR com Gemini e chamada de funções. Cada ação aparece como uma pílula
+  embaixo da resposta. O histórico enviado ao modelo leva linhas `[registro]` com os IDs
+  das ações anteriores, para que "tira o segundo" aponte para o item certo.
+- **Dois agentes e um roteador por regras.** O `geral` cuida dos pedidos domésticos, com
+  todas as ferramentas. O `vida` cuida de produtividade e hábitos, com um subconjunto de
+  ferramentas, o modelo de nível "deep" e um bloco de contexto com as suas regras
+  pessoais e os registros de hoje. Os prefixos `/vida`, `@vida` ou `vida:` forçam o
+  agente.
+- **Abas:** Chat, Hoje (com o **Registro rápido**: cronômetro de foco, hábitos, métricas
+  e notas), Tarefas, Compras, Estoque (geladeira, freezer, armário, despensa), Memória e
+  Leitor. O botão 🩺 abre o painel de **Diagnóstico**, somente leitura.
+- **Lembretes que tocam.** Um vigia em segundo plano confere a cada minuto: avisa os
+  lembretes vencidos, manda o resumo do dia (padrão 8h) e o aviso de tarefas atrasadas
+  (padrão 17h) e aponta problemas de saúde do sistema. O alerta de lembrete pode ser
+  adiado (10 min, 1 h, amanhã 9h) ou reagendado pelo chat ("adia o lembrete do frango
+  para as 20h").
+- **Revisão semanal.** Uma vez por semana (padrão domingo, 19h) o servidor calcula os
+  números da semana e faz uma única chamada ao modelo, sem ferramentas, para redigir a
+  revisão, que se compara com a revisão anterior.
+- **Confirmação no servidor.** Limpar a lista de compras nunca executa só porque o
+  modelo pediu. O servidor guarda uma ação pendente e só a executa depois do botão
+  **Confirmar** ou de uma resposta curta como "sim". A pendência expira em 10 minutos.
+- **Registros de vida:** hábitos, minutos de foco, métricas e notas, com estatísticas
+  por faixa do dia, dia da semana e sequência, números de produtividade e linha do
+  tempo. O histórico pode ser importado de CSV ou JSON com
+  `scripts/importar_life_log.py`.
+- **Personas** num arquivo TOML: nome, apelidos, avatar, tom de fala, voz sintética e
+  voz do Leitor. São duas: **Zico pelado** (padrão) e **Lule / Painho**.
+- **Voz:** ditado pelo reconhecimento de fala do navegador (🎤), leitura das respostas
+  com edge-tts (🔊 e **▶ Ouvir**, via `POST /api/tts`) e a aba **Leitor**, que transforma
+  um texto colado em MP3 ou WAV com o Fish Audio.
+- **Janela flutuante no Windows:** avatar sempre visível, com chat compacto, alertas e
+  voz (Tkinter).
+- **Acesso pelo iPhone** com túnel rápido do Cloudflare, QR Code no terminal e login por
+  PIN.
+- **Telemetria local:** cada turno com o modelo vai para `agent_runs` e `tool_calls`; o
+  log rotativo `data/logs/assistant.log` guarda só metadados.
 
-## Requirements
+## Requisitos
 
-- Python 3.11 or newer (CI runs 3.11 and 3.14)
+- Python 3.11 ou mais novo (o CI testa 3.11 e 3.14)
 - Git
-- Optional: [uv](https://docs.astral.sh/uv/), which the launchers use when it is installed
-- Optional: a Google Gemini API key for the chat and the weekly review
-- Optional: a Fish Audio API key for the Reader
-- Optional, for iPhone access: `cloudflared`
+- Opcional: [uv](https://docs.astral.sh/uv/), que os lançadores usam quando está instalado
+- Opcional: chave da API do Google Gemini, para o chat e a revisão semanal
+- Opcional: chave da API do Fish Audio, para o Leitor
+- Opcional, para o iPhone: `cloudflared`
 
-## Installation
+## Instalação
 
 ```bash
 git clone https://github.com/matheusreiserm/personal-assistant.git
@@ -77,17 +74,17 @@ cd personal-assistant
 
 ### Windows
 
-Double-click `rodar.bat`, or run `.\iniciar.ps1` in PowerShell. On the first run the
-launcher creates `.venv`, installs `requirements.txt`, copies `.env.example` to `.env`
-and writes a random 6-digit `APP_PIN` to it. Then it asks for a mode:
+Clique duas vezes em `rodar.bat` ou rode `.\iniciar.ps1` no PowerShell. Na primeira vez,
+o lançador cria o `.venv`, instala o `requirements.txt`, copia `.env.example` para `.env`
+e grava nele um `APP_PIN` aleatório de 6 dígitos. Depois pergunta o modo:
 
-| Mode | Command | What it does |
+| Opção | Comando | O que faz |
 | --- | --- | --- |
-| 1 | `.\iniciar.ps1 -Modo local` | Server only, at `http://127.0.0.1:8000` |
-| 2 | `.\iniciar.ps1 -Modo iphone` | Server + HTTPS tunnel + QR code |
-| 3 | `.\iniciar.ps1 -Modo flutuante` | Server + floating window |
+| 1 | `.\iniciar.ps1 -Modo local` | Só o servidor, em `http://127.0.0.1:8000` |
+| 2 | `.\iniciar.ps1 -Modo iphone` | Servidor + túnel HTTPS + QR Code |
+| 3 | `.\iniciar.ps1 -Modo flutuante` | Servidor + janela flutuante |
 
-iPhone mode expects `tools\cloudflared.exe`:
+O modo iPhone espera o `tools\cloudflared.exe`:
 
 ```powershell
 curl.exe -L -o tools\cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
@@ -96,156 +93,129 @@ curl.exe -L -o tools\cloudflared.exe https://github.com/cloudflare/cloudflared/r
 ### macOS / Linux
 
 ```bash
-./iniciar.sh local     # server only
-./iniciar.sh iphone    # server + HTTPS tunnel + QR code
+./iniciar.sh local     # só o servidor
+./iniciar.sh iphone    # servidor + túnel HTTPS + QR Code
 ```
 
-Run it without a mode to get a menu. The launcher creates `.venv` (with `uv` when it is
-available), copies `.env.example` to `.env` and generates `APP_PIN` the same way. The
-floating window is Windows only. For iPhone mode, install `cloudflared`
-(`brew install cloudflared` on macOS) or save the binary as `tools/cloudflared`.
+Sem modo, o script mostra um menu. Ele cria o `.venv` (com `uv`, se houver), copia o
+`.env.example` para `.env` e gera o `APP_PIN` do mesmo jeito. A janela flutuante só
+existe no Windows. Para o modo iPhone, instale o `cloudflared`
+(`brew install cloudflared` no macOS) ou salve o binário como `tools/cloudflared`.
 
-### Manual setup
+### Instalação manual
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt    # requirements-dev.txt adds pytest and ruff
+pip install -r requirements.txt    # o requirements-dev.txt acrescenta pytest e ruff
 cp .env.example .env
 python -m uvicorn app.main:get_uvicorn_app --factory --host 127.0.0.1 --port 8000
 ```
 
 ### iPhone
 
-1. Start iPhone mode and scan the QR code. It opens a `https://*.trycloudflare.com` URL.
-2. Type the PIN shown in the terminal (`APP_PIN` in `.env`).
-3. In Safari, tap **Share → Add to Home Screen**.
+1. Inicie o modo iPhone e escaneie o QR Code; ele abre uma URL `https://*.trycloudflare.com`.
+2. Digite o PIN mostrado no terminal (`APP_PIN` do `.env`).
+3. No Safari, toque em **Compartilhar → Adicionar à Tela de Início**.
 
-The quick-tunnel URL changes on every start.
+A URL do túnel rápido muda a cada início.
 
-## Configuration
+## Configuração
 
-Settings come from `.env` in the project root and from environment variables. A
-variable that is already set in the environment wins over `.env`. Restart the server
-after you change anything.
+As configurações vêm do `.env` na raiz do projeto e das variáveis de ambiente; uma
+variável já definida no ambiente vale mais que o `.env`. Reinicie o servidor depois de
+mudar qualquer valor.
 
-| Variable | Default | Description |
+| Variável | Padrão | Descrição |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | empty | Gemini key. Empty turns the chat and the weekly review off; the tabs keep working. |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | First model in the chain. |
-| `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.8-flash` | Comma-separated models tried after 503, 404 or 429 errors. Not listed in `.env.example`. |
-| `GEMINI_DEEP_MODEL` | empty | Model for "deep" agents (`vida`). Empty uses `GEMINI_MODEL`. |
-| `APP_PIN` | empty | Access PIN. The launchers write a random 6-digit PIN when it is empty. If it is still empty, the app makes one in memory at startup. |
-| `SESSION_SECRET` | empty | HMAC key for the session cookie. Empty picks a random key per process, so you log in again after a restart. Not listed in `.env.example`. |
-| `HOST` | `127.0.0.1` | Bind address. |
-| `PORT` | `8000` | Port. |
-| `TIMEZONE` | `America/Sao_Paulo` | Time zone for dates, reminders and the watchdog. |
-| `DB_PATH` | `data/assistant.db` | SQLite file. A relative path starts at the project root. Logs go to `logs/` next to it. |
-| `REQUIRE_AUTH_LOCAL` | `false` | `true` asks for the PIN on localhost too. |
-| `FISH_API_KEY` | empty | Fish Audio key for the Reader, without the `Bearer` prefix. |
-| `FISH_MODEL` | `s2.1-pro-free` | `s2.1-pro-free` (free) or `s2.1-pro` (paid). |
-| `FISH_VOICE_ID` | empty | 32-hex Fish voice ID for the default persona's Reader voice (its `voice_env`). |
-| `PERSONAS_FILE` | empty | Personas file. Empty uses `config/personas.local.toml` if it exists, otherwise `config/personas.toml`. |
-| `WATCHDOG_ENABLED` | `true` | Turns the watchdog on or off. |
-| `WATCHDOG_INTERVAL_S` | `60` | Seconds between checks (15 to 3600). |
-| `DIGEST_HOUR` | `8` | Hour of the daily digest (0 to 23). |
-| `OVERDUE_HOUR` | `17` | Hour of the overdue-tasks alert (0 to 23). |
-| `PENDING_ACTION_TTL_MIN` | `10` | Minutes before a pending confirmation expires (1 to 60). |
-| `REVIEW_ENABLED` | `true` | Turns the weekly review on or off. It also needs a Gemini key. |
-| `REVIEW_WEEKDAY` | `6` | Weekday of the review (0 = Monday, 6 = Sunday). |
-| `REVIEW_HOUR` | `19` | Hour of the review (0 to 23). |
-| `REVIEW_MODEL` | empty | Model for the review. Empty uses `GEMINI_DEEP_MODEL`, then `GEMINI_MODEL`. |
-| `REVIEW_MIN_EVENTS` | `5` | Minimum life logs plus completed tasks in the week. Below it the model is not called. |
-| `RETENTION_DAYS` | `90` | Telemetry and closed alerts older than this are deleted once a day. `0` turns retention off. |
-| `ASSISTANT_LLM_PROVIDER` | empty | `fake` uses the offline deterministic provider (tests and CI). |
+| `GEMINI_API_KEY` | vazio | Chave do Gemini. Vazia desliga o chat e a revisão semanal; as abas continuam funcionando. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Primeiro modelo da cadeia. |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.8-flash` | Modelos, separados por vírgula, tentados após erro 503, 404 ou 429. Não está no `.env.example`. |
+| `GEMINI_DEEP_MODEL` | vazio | Modelo dos agentes de nível "deep" (`vida`). Vazio = `GEMINI_MODEL`. |
+| `APP_PIN` | vazio | PIN de acesso. Os lançadores gravam um PIN aleatório de 6 dígitos quando está vazio; se continuar vazio, o app gera um em memória na subida. |
+| `SESSION_SECRET` | vazio | Chave HMAC do cookie de sessão. Vazio = chave aleatória por processo, e é preciso entrar de novo após reiniciar. Não está no `.env.example`. |
+| `HOST` | `127.0.0.1` | Endereço de escuta. |
+| `PORT` | `8000` | Porta. |
+| `TIMEZONE` | `America/Sao_Paulo` | Fuso das datas, dos lembretes e do vigia. |
+| `DB_PATH` | `data/assistant.db` | Arquivo SQLite; caminho relativo parte da raiz do projeto. Os logs ficam em `logs/` ao lado dele. |
+| `REQUIRE_AUTH_LOCAL` | `false` | `true` pede o PIN também no localhost. |
+| `FISH_API_KEY` | vazio | Chave do Fish Audio para o Leitor, sem o prefixo `Bearer`. |
+| `FISH_MODEL` | `s2.1-pro-free` | `s2.1-pro-free` (gratuito) ou `s2.1-pro` (pago). |
+| `FISH_LULA_ID` | ID do perfil Lula | Voz Fish do Painho no Leitor (32 hex). Vazio usa o ID gravado em `config/personas.toml`. |
+| `FISH_ZICO_ID` | vazio | Voz Fish do Zico no Leitor (32 hex); sem ela o Leitor recusa essa voz. |
+| `PERSONAS_FILE` | vazio | Outro arquivo de personas. Vazio = `config/personas.local.toml`, se existir; senão `config/personas.toml`. |
+| `WATCHDOG_ENABLED` | `true` | Liga ou desliga o vigia. |
+| `WATCHDOG_INTERVAL_S` | `60` | Segundos entre verificações (15 a 3600). |
+| `DIGEST_HOUR` | `8` | Hora do resumo do dia (0 a 23). |
+| `OVERDUE_HOUR` | `17` | Hora do aviso de tarefas atrasadas (0 a 23). |
+| `PENDING_ACTION_TTL_MIN` | `10` | Minutos até uma confirmação pendente expirar (1 a 60). |
+| `REVIEW_ENABLED` | `true` | Liga ou desliga a revisão semanal; ela também precisa da chave do Gemini. |
+| `REVIEW_WEEKDAY` | `6` | Dia da revisão (0 = segunda, 6 = domingo). |
+| `REVIEW_HOUR` | `19` | Hora da revisão (0 a 23). |
+| `REVIEW_MODEL` | vazio | Modelo da revisão. Vazio = `GEMINI_DEEP_MODEL`, depois `GEMINI_MODEL`. |
+| `REVIEW_MIN_EVENTS` | `5` | Mínimo de registros de vida mais tarefas concluídas na semana; abaixo dele o modelo não é chamado. |
+| `RETENTION_DAYS` | `90` | Telemetria e alertas fechados mais antigos que isso são apagados uma vez por dia. `0` desliga. |
+| `ASSISTANT_LLM_PROVIDER` | vazio | `fake` usa o provedor determinístico offline (testes e CI). |
 
-`iniciar.sh` also reads `ASSISTANT_PYTHON`, a ready Python interpreter that skips `.venv`.
+O `iniciar.sh` também lê `ASSISTANT_PYTHON`: um Python já pronto, que dispensa o `.venv`.
 
 ## Personas
 
-`config/personas.toml` is the versioned default. It has one neutral persona,
-`assistente`, and documents every field. To use your own personas without changing it,
-create `config/personas.local.toml`, which Git ignores. The file that is found replaces
-the default one (they are not merged), so keep every persona you want in it:
+As personas ficam em `config/personas.toml`, com os avatares em `static/avatars/`
+(`zico_pelado.png` e `painho.png`):
 
-```toml
-default = "assistente"
+| Persona | Apelidos no chat | Botão | Voz do Leitor |
+| --- | --- | --- | --- |
+| `zico_pelado` (padrão) | "zico pelado", "zico" | Zico pelado | Zico (`FISH_ZICO_ID`) |
+| `lule` | "painho", "lule", "lula" | Painho | Lula (`FISH_LULA_ID`, com o ID do perfil gravado como reserva) |
 
-[[persona]]
-id = "assistente"            # required: a-z, 0-9 and _, up to 40 characters
-name = "Assistente"          # required: shown in the chat and the header
+Troque pelo seletor do topo, tocando no avatar ou pelo chat ("chama o Painho", "troca
+pro Zico", ou uma mensagem que comece pelo apelido: "Painho, adiciona café à lista").
 
-[[persona]]
-id = "tia_marta"
-name = "Tia Marta"
-label = "Marta"                    # short label for the switch buttons
-aliases = ["tia marta", "marta"]   # "Marta, adiciona café à lista"
-avatar = "tia_marta"               # static/avatars/tia_marta.png|.webp|.jpg|.jpeg
-initials = "TM"                    # shown when there is no image
-style = "Fala de um jeito caloroso e paciente, com frases curtas."
+Para mudar nome, apelidos, tom (`style`), voz sintética (`[persona.voice]`) ou voz do
+Leitor (`[persona.reader]`), edite o `config/personas.toml`; os campos estão comentados
+no próprio arquivo. Ele é validado na subida: um erro de formato impede o início, e a
+mensagem diz o arquivo e o campo. O `style` muda só o tom, nunca as regras, os dados ou
+as ferramentas. Para testar outro conjunto sem mexer nele, aponte `PERSONAS_FILE` para
+outro arquivo ou crie `config/personas.local.toml` (ignorado pelo Git), que tem
+prioridade.
 
-[persona.voice]                    # synthetic voice (chat and floating window)
-edge_voice = "pt-BR-FranciscaNeural"
-edge_rate = "-5%"
-
-[persona.reader]                   # optional: voice in the Reader tab
-label = "Tia Marta"
-voice_env = "FISH_TIA_MARTA_ID"    # .env variable that holds the 32-hex voice ID
-```
-
-The app looks for the file in this order:
-
-1. the `PERSONAS_FILE` environment variable;
-2. `PERSONAS_FILE` in `.env`;
-3. `config/personas.local.toml`;
-4. `config/personas.toml`.
-
-The file is validated at startup. A format error stops the server, and the message names
-the file and the field. `style` changes only the tone, never the rules, the data or the
-tools. Avatars live in `static/avatars/`, which Git ignores.
-
-Switch personas with the header picker, or in the chat ("chama a Marta", or a message
-that starts with an alias). Only use Reader voices that you have the right to use.
-
-## Tests
+## Testes
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                   # 322 tests, offline, no API key needed
-python scripts/verify_e2e.py       # real Uvicorn server with the fake provider, including a restart
-python scripts/verify_e2e.py --live-gemini   # same flow against the real Gemini API
+python -m pytest                   # 322 testes, offline, sem chave de API
+python scripts/verify_e2e.py       # servidor Uvicorn real com o provedor falso, inclusive reinício
+python scripts/verify_e2e.py --live-gemini   # o mesmo fluxo com o Gemini real
 ruff check .
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff check` and then pytest plus `verify_e2e.py`
-on Ubuntu and Windows with Python 3.11 and 3.14. `ruff format --check` is not enforced
-yet.
+O CI (`.github/workflows/ci.yml`) roda `ruff check` e depois pytest e `verify_e2e.py` no
+Ubuntu e no Windows, com Python 3.11 e 3.14. O `ruff format --check` ainda não é exigido.
 
-## Roadmap
+## Próximas melhorias
 
-See [ROADMAP.md](ROADMAP.md) for good first issues and bigger items. Release notes are
-in [CHANGELOG.md](CHANGELOG.md), and the design is described in
-[ARCHITECTURE.md](ARCHITECTURE.md) (in Portuguese).
+A lista de melhorias pendentes, com o arquivo de cada uma, está no
+[ROADMAP.md](ROADMAP.md). As notas de versão estão no [CHANGELOG.md](CHANGELOG.md), e o
+desenho do sistema, no [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Privacy
+## Privacidade
 
-Your data stays in a local SQLite file. Text leaves your machine only when you use a
-feature that needs an external provider:
+Os seus dados ficam num arquivo SQLite local. Um texto só sai do computador quando você
+usa uma função que depende de um provedor externo:
 
-- **Google Gemini:** chat messages, recent history, tool results and, for the weekly
-  review, the week's computed numbers, timeline and your saved rules.
-- **Fish Audio:** the text you paste into the Reader, when you press **Gerar áudio**.
-- **Microsoft, through edge-tts:** reply text, when you turn on voice or press **▶ Ouvir**.
-- **Cloudflare:** all traffic between your phone and the PC, when you use the iPhone tunnel.
+- **Google Gemini:** mensagens do chat, histórico recente, resultados das ferramentas e,
+  na revisão semanal, os números calculados da semana, a linha do tempo e as suas regras
+  salvas.
+- **Fish Audio:** o texto colado no Leitor, quando você toca em **Gerar áudio**.
+- **Microsoft, via edge-tts:** o texto das respostas, quando a voz está ligada ou você
+  toca em **▶ Ouvir**.
+- **Cloudflare:** todo o tráfego entre o celular e o PC, quando você usa o túnel do iPhone.
 
-Each provider's own terms apply. Leave the keys empty, or don't use the feature, to keep
-everything local.
+Valem os termos de cada provedor. Deixe as chaves vazias, ou não use a função, para
+manter tudo local.
 
-## License and community
+## Uso pessoal
 
-- License: [MIT](LICENSE)
-- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
-- Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- Security: [SECURITY.md](SECURITY.md). Report vulnerabilities privately, never in a public issue.
-
-Maintainer: [@matheusreiserm](https://github.com/matheusreiserm)
+Projeto pessoal de [@matheusreiserm](https://github.com/matheusreiserm), sem licença de
+uso para terceiros.

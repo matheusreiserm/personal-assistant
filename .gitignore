@@ -9,9 +9,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Avatares pessoais: ficam só na máquina local
-static/avatars/
-
 # Personas locais, cache do ruff e áudio gerado
 config/personas.local.toml
 .ruff_cache/

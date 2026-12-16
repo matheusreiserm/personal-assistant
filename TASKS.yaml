@@ -1,6 +1,6 @@
 version: 1
 project: personal-assistant-mvp
-updated_at: "2026-12-16T12:00:00-03:00"
+updated_at: "2026-12-16T18:00:00-03:00"
 nodes:
   N00:
     name: Bootstrap e Ambiente Isolado
@@ -61,7 +61,7 @@ nodes:
     name: Pos-MVP Item 7 - Personas, Avatares e Janela Flutuante no Windows
     status: DONE
     notes:
-      - "Duas personas com a ativa persistida no SQLite (schema v2); depois trocadas pela persona neutra do arquivo TOML (N10)"
+      - "Duas personas com a ativa persistida no SQLite (schema v2); depois levadas para config/personas.toml (N10)"
       - "Avatares PNG transparentes em static/avatars/ com cache-busting e network-first no sw.js"
       - "Janela flutuante always-on-top (app/desktop_widget.py) + vozes sinteticas SAPI/Web Speech (app/voice.py)"
       - "Modo 3 (flutuante) adicionado ao iniciar.ps1"
@@ -91,7 +91,7 @@ nodes:
     name: F3 - Personas declarativas e agentes com roteador
     status: DONE
     notes:
-      - "config/personas.toml com persona neutra; ordem PERSONAS_FILE (ambiente) -> .env -> personas.local.toml -> personas.toml"
+      - "config/personas.toml com as personas do projeto; ordem PERSONAS_FILE (ambiente) -> .env -> personas.local.toml -> personas.toml"
       - "app/agents/specs.py (AgentSpec, prompts em .md) e app/agents/router.py (regras, sem modelo)"
   N11:
     name: F4 - Registros de vida e agente vida
@@ -108,11 +108,16 @@ nodes:
       - "Revisao semanal por IA no vigia (REVIEW_*): uma chamada sem tools, autoavaliacao contra a anterior"
       - "Retencao diaria (RETENTION_DAYS); migracao 6 tira o CHECK de alerts.rule"
   N13:
-    name: Preparacao open source (versao 0.1.0)
+    name: Ferramentas de projeto (versao 0.1.0)
     status: DONE
     notes:
-      - "Licenca MIT, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md e modelos de issue/PR"
       - "CI no GitHub Actions: ruff check + pytest e verify_e2e.py em Ubuntu e Windows, Python 3.11 e 3.14"
-      - "iniciar.sh para macOS/Linux; avatares e personas pessoais fora do Git"
-      - "README em ingles e portugues, ARCHITECTURE.md revisado, CHANGELOG.md e ROADMAP.md"
+      - "iniciar.sh para macOS/Linux"
+      - "README, ARCHITECTURE.md revisado, CHANGELOG.md e ROADMAP.md"
       - "322 testes passando"
+  N14:
+    name: Projeto volta a ser pessoal
+    status: DONE
+    notes:
+      - "Sem licenca de uso para terceiros; saem LICENSE, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, modelos de issue/PR e README em ingles"
+      - "Personas Zico pelado e Lule/Painho em config/personas.toml; avatares de volta em static/avatars/"

@@ -2,7 +2,7 @@
 
 As personas vêm de um arquivo TOML validado na importação do módulo (veja
 `resolve_personas_file` para a ordem de busca e config/personas.toml para o formato).
-O padrão versionado tem só uma persona neutra; personas próprias ficam num arquivo local.
+O arquivo versionado tem as personas do projeto; um personas.local.toml opcional as substitui.
 """
 
 from __future__ import annotations

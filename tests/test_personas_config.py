@@ -132,18 +132,25 @@ def test_dotenv_lookup_does_not_touch_environment(
     assert "OUTRA_CHAVE_DO_TESTE" not in os.environ
 
 
-# --- Padrão versionado ---
-def test_versioned_config_has_only_the_neutral_persona() -> None:
+# --- Personas versionadas ---
+def test_versioned_config_has_the_two_personas() -> None:
     reg = personas.load_personas(VERSIONED_FILE)
-    assert list(reg.personas) == ["assistente"]
-    assert reg.default_id == "assistente"
-    p = reg.personas["assistente"]
-    assert (p.name, p.label, p.aliases, p.style) == ("Assistente", "Assistente", ("assistente",), "")
-    assert p.reader == personas.ReaderVoice(label="Assistente", voice_env="FISH_VOICE_ID")
-    assert p.voice_preset == personas.DEFAULT_VOICE_PRESET
+    assert list(reg.personas) == ["zico_pelado", "lule"]
+    assert reg.default_id == "zico_pelado"
+    zico, lule = reg.personas["zico_pelado"], reg.personas["lule"]
+    assert (zico.label, zico.aliases, zico.file_stem) == (
+        "Zico pelado", ("zico pelado", "zico"), "zico_pelado"
+    )
+    assert (lule.label, lule.aliases, lule.file_stem) == ("Painho", ("painho", "lule", "lula"), "painho")
+    assert zico.reader == personas.ReaderVoice(label="Zico", voice_env="FISH_ZICO_ID")
+    assert lule.reader == personas.ReaderVoice(
+        label="Lula", voice_env="FISH_LULA_ID", voice_id="f11f946e4c164457be383253a87174e7"
+    )
+    assert zico.voice_preset["edge_pitch"] == "+12Hz"
+    assert lule.voice_preset["edge_pitch"] == "-24Hz"
 
 
-def test_versioned_config_has_no_personal_names() -> None:
-    text = VERSIONED_FILE.read_text(encoding="utf-8").lower()
-    for forbidden in ("lula", "lule", "painho", "zico"):
-        assert forbidden not in text, f"config/personas.toml não pode citar {forbidden!r}"
+def test_versioned_avatars_exist() -> None:
+    reg = personas.load_personas(VERSIONED_FILE)
+    for p in reg.personas.values():
+        assert personas.resolve_avatar_url(p) is not None, f"falta o avatar de {p.id}"
