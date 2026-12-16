@@ -148,8 +148,14 @@ function appendMessage(container, msg, explicitPersona = null) {
     pills.className = 'action-pills';
     for (const act of msg.actions) {
       const pill = document.createElement('span');
-      pill.className = `action-pill${act.ok ? '' : ' fail'}`;
-      pill.textContent = `${act.ok ? '✓' : '!'} ${act.summary || act.tool}`;
+      if (act.requires_confirmation) {
+        // O resumo da tool é escrito para o modelo; na tela vale a descrição da ação
+        pill.className = 'action-pill pending';
+        pill.textContent = `⏳ Aguardando confirmação: ${act.data?.action_label || act.summary || act.tool}`;
+      } else {
+        pill.className = `action-pill${act.ok ? '' : ' fail'}`;
+        pill.textContent = `${act.ok ? '✓' : '!'} ${act.summary || act.tool}`;
+      }
       pills.appendChild(pill);
     }
     el.appendChild(pills);

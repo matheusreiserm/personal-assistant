@@ -226,6 +226,12 @@ html, body {
   color: #fecaca;
 }
 
+.action-pill.pending {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
 .msg-footer {
   display: flex;
   justify-content: flex-end;

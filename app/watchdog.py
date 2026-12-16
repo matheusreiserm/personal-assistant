@@ -279,7 +279,8 @@ def insert_alerts(db_path: Path | str, drafts: list[AlertDraft], now: datetime) 
 
 
 def list_alerts(db_path: Path | str, status: str = "pending", limit: int = 50) -> list[dict[str, Any]]:
-    """Pendentes em ordem de chegada; com status='all', os mais recentes primeiro."""
+    """Lembretes vencidos primeiro (a faixa e o widget mostram o primeiro da lista), depois
+    os demais em ordem de chegada; com status='all', os mais recentes primeiro."""
     with db_session(db_path) as conn:
         if status == "all":
             rows = conn.execute(
@@ -287,7 +288,9 @@ def list_alerts(db_path: Path | str, status: str = "pending", limit: int = 50) -
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM alerts WHERE status = ? ORDER BY id ASC LIMIT ?", (status, limit)
+                "SELECT * FROM alerts WHERE status = ? "
+                "ORDER BY CASE WHEN rule = 'reminder_due' THEN 0 ELSE 1 END, id ASC LIMIT ?",
+                (status, limit),
             ).fetchall()
     return [dict(r) for r in rows]
 

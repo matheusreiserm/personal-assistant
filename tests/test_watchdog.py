@@ -226,6 +226,24 @@ def test_daily_digest_after_hour_in_fixed_order(settings: Settings) -> None:
     ]
 
 
+def test_pending_reminders_come_before_older_alerts(settings: Settings) -> None:
+    # O resumo do dia chega antes, mas a faixa e o widget mostram o primeiro da lista:
+    # um lembrete vencido não pode ficar escondido atrás dele
+    settings.digest_hour = 8
+    [digest] = watchdog.tick(settings, at(1, 8))
+    _reminder(settings, "Tirar o frango", at(1, 9))
+    [reminder] = watchdog.tick(settings, at(1, 9))
+    assert digest["id"] < reminder["id"]
+
+    pending = watchdog.list_alerts(settings.db_path)
+    assert [a["rule"] for a in pending] == ["reminder_due", "daily_digest"]
+    # O histórico completo continua do mais recente para o mais antigo
+    assert [a["id"] for a in watchdog.list_alerts(settings.db_path, status="all")] == [
+        reminder["id"],
+        digest["id"],
+    ]
+
+
 def test_empty_digest_still_confirms_health() -> None:
     [draft] = watchdog.daily_digest_alerts([], [], [], at(1, 8), 8)
     assert draft.message.splitlines()[1:] == [

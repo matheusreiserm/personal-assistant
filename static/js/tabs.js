@@ -146,11 +146,17 @@ function fmtClock(iso) {
   return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
+function fmtNumber(value) {
+  if (value === null || value === undefined || value === '') return '?';
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : String(value);
+}
+
 function entryTitle(e) {
   const unit = e.unit ? ` ${e.unit}` : '';
-  if (e.kind === 'focus') return `⏱ ${e.name} · ${e.value ?? '?'} min`;
+  if (e.kind === 'focus') return `⏱ ${e.name} · ${fmtNumber(e.value)} min`;
   if (e.kind === 'habit') return `✓ ${e.name}`;
-  if (e.kind === 'metric') return `📏 ${e.name}: ${e.value ?? '?'}${unit}`;
+  if (e.kind === 'metric') return `📏 ${e.name}: ${fmtNumber(e.value)}${unit}`;
   if (e.kind === 'note') return `📝 ${e.note || e.name}`;
   return `${e.name}`;
 }
@@ -329,6 +335,7 @@ function lifeCard(onAuthError) {
   otherBox.appendChild(el('div', 'life-label', 'Outro registro'));
   const oForm = el('form', 'inline-form');
   const kindSel = el('select');
+  kindSel.setAttribute('aria-label', 'Tipo de registro');
   for (const [v, label] of [
     ['metric', 'Métrica'],
     ['note', 'Nota'],
@@ -339,16 +346,20 @@ function lifeCard(onAuthError) {
   }
   const oName = el('input');
   oName.maxLength = 120;
+  oName.setAttribute('aria-label', 'Nome do registro');
   const oValue = el('input', 'life-num');
   // Texto com teclado decimal: aceita vírgula (type=number recusa "71,5" em alguns navegadores)
   oValue.inputMode = 'decimal';
   oValue.placeholder = 'Valor';
+  oValue.setAttribute('aria-label', 'Valor');
   const oUnit = el('input', 'life-unit');
   oUnit.placeholder = 'Unidade';
   oUnit.maxLength = 20;
+  oUnit.setAttribute('aria-label', 'Unidade');
   const oNote = el('input');
   oNote.placeholder = 'Texto da nota';
   oNote.maxLength = 2000;
+  oNote.setAttribute('aria-label', 'Texto da nota');
   const oBtn = el('button', 'btn-primary', 'Registrar');
   oBtn.type = 'submit';
   oForm.append(kindSel, oName, oValue, oUnit, oNote, oBtn);
@@ -378,7 +389,7 @@ function lifeCard(onAuthError) {
       const entry = { kind: 'metric', name, value };
       const unit = oUnit.value.trim();
       if (unit) entry.unit = unit;
-      if (await save(entry, `Métrica registrada: ${name} = ${value}${unit ? ` ${unit}` : ''}.`)) {
+      if (await save(entry, `Métrica registrada: ${name} = ${fmtNumber(value)}${unit ? ` ${unit}` : ''}.`)) {
         oName.value = '';
         oValue.value = '';
         oUnit.value = '';
