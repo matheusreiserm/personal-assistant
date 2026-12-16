@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest an idea or improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem would this solve? What is hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Chat / agents
+        - Tasks and reminders
+        - Shopping / inventory
+        - Memory
+        - Watchdog / alerts
+        - Reader / voice
+        - PWA / iPhone
+        - Floating window
+        - Documentation
+        - Other
+    validations:
+      required: true
