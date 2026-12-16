@@ -16,9 +16,27 @@ async function request(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.detail || `Erro HTTP ${res.status}`);
+    throw new Error(detailMessage(data.detail) || `Erro HTTP ${res.status}`);
   }
   return data;
+}
+
+// FastAPI devolve detail como texto ou, na validação (422), como lista de erros
+function detailMessage(detail) {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((d) => (d && d.msg) || String(d)).join('; ');
+  }
+  return '';
+}
+
+function query(params) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `?${s}` : '';
 }
 
 export const api = {
@@ -84,4 +102,15 @@ export const api = {
   patchMemory: (id, body) =>
     request(`/api/memory/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteMemory: (id) => request(`/api/memory/${id}`, { method: 'DELETE' }),
+
+  getAgents: () => request('/api/agents'),
+
+  // Registros de vida: hábitos, foco, métricas e notas
+  getLifelog: ({ kind, name, days, limit } = {}) =>
+    request(`/api/lifelog${query({ kind, name, days, limit })}`),
+  addLifelog: (entry) => request('/api/lifelog', { method: 'POST', body: JSON.stringify(entry) }),
+  deleteLifelog: (id) => request(`/api/lifelog/${id}`, { method: 'DELETE' }),
+  getLifeStats: ({ kind, name, days } = {}) =>
+    request(`/api/lifelog/stats${query({ kind, name, days })}`),
+  getLifeToday: () => request('/api/lifelog/today'),
 };

@@ -11,4 +11,6 @@ export const state = {
   activePersona: null,
   personas: [],
   voiceEnabled: savedVoice,
+  // id do agente -> nome exibido no selo do chat (vazio se /api/agents falhar)
+  agentNames: {},
 };

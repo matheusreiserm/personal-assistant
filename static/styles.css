@@ -514,6 +514,75 @@ input:focus, select:focus {
 }
 .pending-actions { display: flex; gap: 6px; }
 
+/* Selo do agente especialista no chat */
+.agent-badge {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Registro rápido (aba Hoje) */
+.life-card.busy { opacity: 0.75; }
+.life-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.life-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.life-card .inline-form > input { min-width: 0; }
+.life-card .inline-form > .life-num { flex: 1 1 90px; }
+.life-card .inline-form > .life-unit { flex: 1 1 90px; }
+.life-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.life-chips:empty { display: none; }
+.life-chips .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.life-msg {
+  font-size: 0.85rem;
+  line-height: 1.4;
+  padding: 8px 10px;
+  border-radius: 10px;
+  word-break: break-word;
+}
+.life-msg.error { color: #fecaca; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.4); }
+.life-msg.warn { color: #fde68a; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4); }
+.life-msg.ok { color: #a7f3d0; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.4); }
+.life-summary { font-size: 0.9rem; color: var(--text); word-break: break-word; }
+.focus-timer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.focus-info { flex: 1 1 140px; min-width: 0; }
+.focus-clock {
+  font-size: 1.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #a7f3d0;
+}
+
 /* Diagnóstico */
 .diag-pre { white-space: pre-line; }
 .diag-problems { color: #fde68a; font-size: 0.85rem; padding: 4px 2px; }
