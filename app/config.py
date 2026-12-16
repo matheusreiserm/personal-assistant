@@ -60,6 +60,8 @@ class Settings:
     review_model: str = ""  # vazio = modelo padrão do provedor
     review_min_events: int = 5
     retention_days: int = 0  # 0 desliga
+    # Cofre do Obsidian; vazio = autodetectar o cofre aberto em %APPDATA%\obsidian
+    obsidian_vault: str = ""
 
     @property
     def tzinfo(self) -> ZoneInfo:
@@ -132,4 +134,5 @@ class Settings:
             review_model=os.getenv("REVIEW_MODEL", "").strip(),
             review_min_events=_parse_int(os.getenv("REVIEW_MIN_EVENTS"), 5, 1, 1000),
             retention_days=_parse_int(os.getenv("RETENTION_DAYS"), 90, 0, 3650),
+            obsidian_vault=os.getenv("OBSIDIAN_VAULT", "").strip(),
         )

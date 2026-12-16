@@ -588,6 +588,16 @@ class FloatingAssistantApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    @staticmethod
+    def _open_waze_links(actions: list[dict[str, Any]]) -> None:
+        """Abre no navegador o link de ações waze_navigate bem-sucedidas (só na janela flutuante)."""
+        for act in actions:
+            if act.get("tool") != "waze_navigate" or not act.get("ok"):
+                continue
+            url = str((act.get("data") or {}).get("url") or "")
+            if url.startswith("https://waze.com/ul?"):
+                webbrowser.open(url)
+
     def _on_send(self) -> None:
         msg = self.entry.get().strip()
         if not msg or self._busy:
@@ -617,6 +627,7 @@ class FloatingAssistantApp:
                 def ui_update() -> None:
                     self.set_active_persona(pid)
                     self._append_chat_line(pname, reply, tag="assistant", meta=meta)
+                    self._open_waze_links(actions)
                     if self.voice_enabled:
                         self.speaker.speak(reply, persona_id=pid)
                     self._busy = False
