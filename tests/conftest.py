@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -11,6 +12,11 @@ from fastapi.testclient import TestClient
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
+
+# Antes de qualquer import de app: personas fictícias da fixture, nunca o arquivo
+# local do desenvolvedor (app.personas carrega o arquivo na importação)
+FIXTURE_PERSONAS = ROOT_DIR / "tests" / "fixtures" / "personas.toml"
+os.environ["PERSONAS_FILE"] = str(FIXTURE_PERSONAS)
 
 from app.config import Settings
 from app.llm.fake import FakeLLMProvider

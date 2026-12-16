@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app import personas, schemas, services, telemetry, voice, watchdog
-from app.agents import confirmations
+from app.agents import confirmations, specs
 from app.agents.orchestrator import DEFAULT_AGENT_ID, run_chat_turn
 from app.auth import (
     SESSION_COOKIE_NAME,
@@ -174,7 +174,25 @@ def chat_send(payload: schemas.ChatRequest, request: Request) -> schemas.ChatRes
         actions=[schemas.ActionRecordOut(**a) for a in outcome.actions],
         persona=schemas.PersonaOut(**outcome.persona),
         pending_action=schemas.PendingActionOut(**pending) if pending else None,
+        agent_id=outcome.agent_id,
     )
+
+
+# --- Agentes ---
+@router.get("/agents", dependencies=[Depends(require_auth)])
+def agents_list() -> dict[str, object]:
+    """Agentes registrados (o roteador escolhe um por turno)."""
+    return {
+        "agents": [
+            {
+                "id": spec.id,
+                "name": spec.name,
+                "description": spec.description,
+                "model_tier": spec.model_tier,
+            }
+            for spec in specs.AGENTS.values()
+        ]
+    }
 
 
 # --- Confirmação de ações pendentes ---

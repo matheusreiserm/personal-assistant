@@ -35,6 +35,8 @@ class Settings:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_models: tuple[str, ...] = ("gemini-3.1-flash-lite", "gemini-3.8-flash")
+    # Modelo dos agentes de nível "deep"; vazio = o mesmo de gemini_model
+    gemini_deep_model: str = ""
     app_pin: str = ""
     host: str = "127.0.0.1"
     port: int = 8000
@@ -103,6 +105,7 @@ class Settings:
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
             or "gemini-3.5-flash-lite",
             gemini_fallback_models=fallback_models,
+            gemini_deep_model=os.getenv("GEMINI_DEEP_MODEL", "").strip(),
             app_pin=pin,
             host=os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1",
             port=int(port_raw),
