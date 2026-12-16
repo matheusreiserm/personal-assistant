@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from datetime import date, datetime, timedelta
@@ -579,3 +580,20 @@ def test_window_start_respects_day_boundary() -> None:
     assert start == datetime(2026, 12, 16, 0, 0, tzinfo=TZ) and end == NOW
     start90, _ = lifelog._window(90, TZ, NOW)
     assert start90.date() == date(2026, 9, 18)
+
+
+def test_tab_input_limits_match_server_limits() -> None:
+    # O cartão "Registro rápido" corta o texto no limite do servidor: um valor que o campo
+    # aceita nunca volta como 400 ("A unidade deve ter até 20 caracteres")
+    js = (ROOT_DIR / "static" / "js" / "tabs.js").read_text(encoding="utf-8")
+    limits = {
+        name: int(value)
+        for name, value in re.findall(r"\b(nameIn|hName|oName|oUnit|oNote)\.maxLength = (\d+);", js)
+    }
+    assert limits == {
+        "nameIn": lifelog.NAME_MAX,
+        "hName": lifelog.NAME_MAX,
+        "oName": lifelog.NAME_MAX,
+        "oUnit": lifelog.UNIT_MAX,
+        "oNote": lifelog.NOTE_MAX,
+    }

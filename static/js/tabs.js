@@ -345,7 +345,7 @@ function lifeCard(onAuthError) {
   oValue.placeholder = 'Valor';
   const oUnit = el('input', 'life-unit');
   oUnit.placeholder = 'Unidade';
-  oUnit.maxLength = 30;
+  oUnit.maxLength = 20;
   const oNote = el('input');
   oNote.placeholder = 'Texto da nota';
   oNote.maxLength = 2000;
