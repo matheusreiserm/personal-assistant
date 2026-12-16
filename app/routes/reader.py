@@ -1,4 +1,8 @@
-"""Síntese por trecho para o leitor da PWA."""
+"""Síntese por trecho para o leitor da PWA.
+
+A voz é a de uma persona com bloco [persona.reader] no arquivo de personas: o pedido
+traz o id da persona (ou um alias dela) e o ID da voz vem da variável `voice_env`.
+"""
 import os
 import re
 import subprocess
@@ -8,10 +12,10 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from app import personas
 from app.auth import require_auth
 
 router = APIRouter(prefix="/api/reader", dependencies=[Depends(require_auth)])
-LULA = "f11f946e4c164457be383253a87174e7"
 ERRORS = {
     400: "O Fish recusou a solicitação. Confira o ID e a disponibilidade da voz.",
     401: "Chave Fish inválida. Confira FISH_API_KEY no servidor.",
@@ -22,9 +26,21 @@ ERRORS = {
 
 class Passage(BaseModel):
     text: str = Field(min_length=1, max_length=500)
-    voice: Literal["lula", "zico"]
+    voice: str = Field(min_length=1, max_length=80, description="id da persona ou um alias dela")
     speed: float = Field(default=1, ge=0.5, le=2)
     format: Literal["mp3", "wav"] = "mp3"
+
+
+def _reader_voice(voice: str) -> personas.ReaderVoice:
+    """Voz do Leitor da persona pedida (id ou alias); 400 se ela não tiver leitor."""
+    key = voice.strip()
+    persona = personas.PERSONAS.get(key)
+    if persona is None:
+        pid = personas.ALIAS_TO_PERSONA.get(personas.normalize_alias(key))
+        persona = personas.PERSONAS.get(pid) if pid else None
+    if persona is None or persona.reader is None:
+        raise HTTPException(400, "Essa voz não está configurada no Leitor.")
+    return persona.reader
 
 
 @router.post("/speech")
@@ -32,9 +48,10 @@ def speech(passage: Passage):
     text = passage.text.strip()
     if not text:
         raise HTTPException(400, "Digite o texto para leitura.")
-    voice = os.getenv("FISH_" + passage.voice.upper() + "_ID", LULA if passage.voice == "lula" else "").strip()
+    reader_voice = _reader_voice(passage.voice)
+    voice = reader_voice.resolve_voice_id()
     if not re.fullmatch(r"[0-9a-fA-F]{32}", voice):
-        raise HTTPException(400, f"Configure FISH_{passage.voice.upper()}_ID com o ID da voz no .env.")
+        raise HTTPException(400, f"Configure {reader_voice.voice_env} com o ID da voz no .env.")
     key = os.getenv("FISH_API_KEY", "").strip()
     model = os.getenv("FISH_MODEL", "s2.1-pro-free").strip()
     if not key or model not in {"s2.1-pro", "s2.1-pro-free"}:

@@ -31,10 +31,12 @@ class ActionRecordOut(BaseModel):
 class PersonaOut(BaseModel):
     id: str
     name: str
+    label: str = ""
     aliases: list[str]
     avatar_url: str | None = None
     fallback_initials: str
     voice_preset: dict[str, Any] = Field(default_factory=dict)
+    reader_label: str | None = None
 
 
 class PersonaSwitchRequest(BaseModel):
@@ -60,6 +62,7 @@ class ChatResponse(BaseModel):
     actions: list[ActionRecordOut] = Field(default_factory=list)
     persona: PersonaOut | None = None
     pending_action: PendingActionOut | None = None
+    agent_id: str = ""
 
 
 class AlertSnoozeRequest(BaseModel):

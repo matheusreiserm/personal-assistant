@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import telemetry, watchdog
+from app.agents.specs import validate_agents
 from app.auth import RateLimiter
 from app.config import BASE_DIR, Settings
 from app.db import init_db
@@ -60,6 +61,8 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.rate_limiter = RateLimiter()
     app.state.tool_executor = ToolExecutor(resolved_settings)
+    # Agente com tool ou prompt inexistente impede a subida com mensagem clara
+    validate_agents(app.state.tool_executor.registry)
     app.state.llm_provider = llm_provider or _select_default_provider(resolved_settings)
 
     app.include_router(api_router)

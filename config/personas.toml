@@ -1,0 +1,81 @@
+# Personas do assistente.
+#
+# Este arquivo é o padrão versionado: tem só uma persona neutra. Para usar personas
+# próprias sem mexer nele, crie config/personas.local.toml (ignorado pelo Git) com o
+# mesmo formato, ou aponte PERSONAS_FILE para outro arquivo (no ambiente ou no .env).
+#
+# Ordem de busca do arquivo:
+#   1. variável de ambiente PERSONAS_FILE (caminho absoluto ou relativo à raiz do projeto);
+#   2. chave PERSONAS_FILE do arquivo .env da raiz do projeto;
+#   3. config/personas.local.toml, se existir;
+#   4. este arquivo (config/personas.toml).
+#
+# O arquivo é validado na subida do servidor; um erro de formato impede o início e a
+# mensagem diz qual arquivo e qual campo corrigir.
+
+# id da persona inicial (opcional; padrão = primeira persona da lista)
+default = "assistente"
+
+[[persona]]
+# obrigatório: letras minúsculas, números e "_", até 40 caracteres; único no arquivo
+id = "assistente"
+# obrigatório: nome mostrado no chat e no topo da tela
+name = "Assistente"
+# opcional: rótulo curto dos botões de troca; padrão = name
+label = "Assistente"
+# opcional: como chamar a persona no chat ("Assistente, adiciona café à lista de compras").
+# São comparados sem acento, em minúsculas e com espaços simples; não podem se repetir
+# entre personas. Padrão = [name em minúsculas e sem acento]. Lista vazia = só pelos botões.
+aliases = ["assistente"]
+# opcional: nome-base da imagem em static/avatars (.png, .webp, .jpg ou .jpeg); padrão = id.
+# Sem imagem, a interface mostra as iniciais.
+avatar = "assistente"
+# opcional: iniciais mostradas sem imagem; padrão = 2 primeiras letras do name, maiúsculas
+initials = "AS"
+# opcional: instrução de TOM para o modelo. Muda só o jeito de falar; nunca as regras,
+# os dados ou as ferramentas. Vazio = tom padrão do assistente.
+style = ""
+
+# opcional: voz sintética da persona (chat e janela flutuante). Chaves ausentes usam os
+# valores abaixo, que são os padrões neutros.
+[persona.voice]
+rate = 1.0                          # velocidade da voz do navegador (0.1 a 10)
+pitch = 1.0                         # tom da voz do navegador (0 a 2)
+sapi_rate = 0                       # velocidade da voz offline do Windows (-10 a 10)
+sapi_pitch = "+0%"                  # tom da voz offline do Windows (SSML)
+edge_voice = "pt-BR-FranciscaNeural" # voz neural (edge-tts)
+edge_rate = "+0%"                   # velocidade da voz neural
+edge_pitch = "+0Hz"                 # tom da voz neural
+
+# opcional: voz da persona na aba Leitor (Fish Audio). Sem este bloco, a persona não
+# aparece na lista de vozes do Leitor.
+[persona.reader]
+label = "Assistente"                # opcional: nome na lista de vozes; padrão = label da persona
+voice_env = "FISH_VOICE_ID"         # obrigatório: variável de ambiente (.env) com o ID de 32 hex
+# voice_id = ""                     # opcional: ID usado quando a variável estiver vazia
+
+# Exemplo de segunda persona (fictícia), com todos os campos. Para usar, copie para
+# config/personas.local.toml junto com a persona acima e tire os "#".
+#
+# [[persona]]
+# id = "tia_marta"
+# name = "Tia Marta"
+# label = "Marta"
+# aliases = ["tia marta", "marta"]
+# avatar = "tia_marta"
+# initials = "TM"
+# style = "Fala de um jeito caloroso e paciente, com frases curtas."
+#
+# [persona.voice]
+# rate = 0.95
+# pitch = 1.1
+# sapi_rate = -1
+# sapi_pitch = "+4%"
+# edge_voice = "pt-BR-FranciscaNeural"
+# edge_rate = "-5%"
+# edge_pitch = "+6Hz"
+#
+# [persona.reader]
+# label = "Tia Marta"
+# voice_env = "FISH_TIA_MARTA_ID"
+# voice_id = "0123456789abcdef0123456789abcdef"

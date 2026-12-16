@@ -46,15 +46,29 @@ async function selectPersonaById(personaId) {
 function renderPersonaSwitcher() {
   if (!personaSwitcher || !Array.isArray(state.personas)) return;
   personaSwitcher.innerHTML = '';
+  // Com uma persona só não há o que alternar
+  personaSwitcher.classList.toggle('hidden', state.personas.length < 2);
+  if (headerAvatar) {
+    const canCycle = state.personas.length > 1;
+    headerAvatar.style.cursor = canCycle ? 'pointer' : '';
+    headerAvatar.title = canCycle ? 'Toque para alternar a persona' : '';
+  }
   for (const p of state.personas) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `persona-pill${state.activePersona?.id === p.id ? ' active' : ''}`;
-    btn.textContent = p.id === 'lule' ? 'Painho' : p.name;
+    btn.textContent = p.label || p.name;
     btn.title = `Alternar para ${p.name}`;
     btn.onclick = () => selectPersonaById(p.id);
     personaSwitcher.appendChild(btn);
   }
+}
+
+function nextPersonaId() {
+  const list = state.personas;
+  if (!Array.isArray(list) || list.length < 2) return null;
+  const idx = list.findIndex((p) => p.id === state.activePersona?.id);
+  return list[(idx + 1) % list.length].id;
 }
 
 function syncVoiceIcon() {
@@ -96,12 +110,10 @@ async function bootstrap() {
   });
 
   if (headerAvatar) {
-    headerAvatar.style.cursor = 'pointer';
-    headerAvatar.title = 'Toque para alternar Zico pelado / Painho';
+    // Avatar do topo alterna para a próxima persona da lista (volta à primeira no fim)
     headerAvatar.addEventListener('click', () => {
-      if (!state.personas.length) return;
-      const nextId = state.activePersona?.id === 'lule' ? 'zico_pelado' : 'lule';
-      selectPersonaById(nextId);
+      const nextId = nextPersonaId();
+      if (nextId) selectPersonaById(nextId);
     });
   }
 

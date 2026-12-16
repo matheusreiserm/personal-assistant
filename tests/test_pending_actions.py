@@ -147,9 +147,9 @@ def test_confirmation_with_persona_prefix(settings: Settings) -> None:
     with TestClient(create_app(settings=settings, llm_provider=ScriptedProvider([clear_step()]))) as c:
         _seed(c)
         _ask_clear(c)
-        body = c.post("/api/chat", json={"message": "Painho, pode limpar"}).json()
+        body = c.post("/api/chat", json={"message": "Dona Ana, pode limpar"}).json()
         assert _items(c) == 0
-    assert body["persona"]["id"] == "lule"
+    assert body["persona"]["id"] == "dona_ana"
     assert body["reply"].startswith("Feito:")
 
 

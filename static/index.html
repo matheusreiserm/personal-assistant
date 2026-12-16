@@ -34,7 +34,7 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <div id="header-avatar" class="avatar-circle avatar-md" aria-hidden="true">ZP</div>
+        <div id="header-avatar" class="avatar-circle avatar-md" aria-hidden="true">AP</div>
         <div>
           <div class="brand-title" id="active-persona-title">Assistente Pessoal</div>
           <div id="status-subtitle" class="brand-sub">Pronto</div>
@@ -67,7 +67,7 @@
           <input
             id="chat-input"
             type="text"
-            placeholder="Ex.: Painho, adiciona café à lista"
+            placeholder="Ex.: adiciona café à lista de compras"
             autocomplete="off"
             required
           />
@@ -100,7 +100,7 @@
         <form id="reader-form">
           <h2>Leitor de textos</h2>
           <label>Texto em português brasileiro<textarea name="text" required rows="7" maxlength="40000"></textarea></label>
-          <label>Voz <select name="voice"><option value="lula">Lula</option><option value="zico">Zico</option></select></label>
+          <label>Voz <select name="voice" id="reader-voice" required></select></label>
           <label>Velocidade <input name="speed" type="number" min="0.5" max="2" step="0.05" value="1" required></label>
           <label>Formato <select name="format"><option>mp3</option><option>wav</option></select></label>
           <button class="btn-primary">Gerar áudio</button>

@@ -1,8 +1,9 @@
-"""Orquestração de um turno de chat: persona -> agente -> provedor de LLM -> telemetria.
+"""Orquestração de um turno de chat: persona -> pendência -> roteador -> agente -> provedor.
 
-Por enquanto há um único agente ("geral") com todas as tools, o mesmo comportamento
-de antes da orquestração. Cada turno que chega ao modelo vira uma linha em agent_runs.
-Se houver uma ação aguardando confirmação, ela é resolvida aqui, antes do modelo.
+A persona (quem fala, com que tom) e o agente (prompt, tools e nível de modelo) são
+escolhidos separadamente: a persona pelo chamado no início da mensagem, o agente pelo
+roteador por regras (app/agents/router.py). Cada turno que chega ao modelo vira uma linha
+em agent_runs. Se houver uma ação aguardando confirmação, ela é resolvida aqui, antes.
 """
 
 from __future__ import annotations
@@ -12,12 +13,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app import personas, services, telemetry
-from app.agents import confirmations
+from app.agents import confirmations, router, specs
+from app.agents.specs import DEFAULT_AGENT_ID
 from app.config import Settings
-from app.llm.base import LLMProvider
+from app.llm.base import LLMProvider, TurnContext
 from app.tools import ToolExecutor
 
-DEFAULT_AGENT_ID = "geral"
+__all__ = ["DEFAULT_AGENT_ID", "ChatTurnOutcome", "build_turn_context", "run_chat_turn"]
+
 EMPTY_REPLY_FALLBACK = "Ação concluída."
 STALE_CONFIRMATION_REPLY = "Essa confirmação não está mais válida. Peça a ação de novo."
 
@@ -92,6 +95,31 @@ def _resolve_pending_by_message(
     )
 
 
+def _extra_context(settings: Settings, spec: specs.AgentSpec) -> str:
+    """Contexto extra do agente (CONTEXT_PROVIDERS); uma falha não derruba o turno."""
+    provider = specs.CONTEXT_PROVIDERS.get(spec.id)
+    if provider is None:
+        return ""
+    try:
+        return provider(settings) or ""
+    except Exception:
+        telemetry.logger.exception("agente=%s falha ao montar o contexto extra", spec.id)
+        return ""
+
+
+def build_turn_context(
+    settings: Settings, spec: specs.AgentSpec, persona: personas.PersonaConfig
+) -> TurnContext:
+    """Prompt composto do agente + estilo da persona e modelo do nível do agente."""
+    model = (settings.gemini_deep_model or None) if spec.model_tier == "deep" else None
+    return TurnContext(
+        system_instruction=specs.compose_system_instruction(
+            settings, spec, persona, _extra_context(settings, spec)
+        ),
+        model=model,
+    )
+
+
 def run_chat_turn(
     settings: Settings,
     provider: LLMProvider,
@@ -129,7 +157,11 @@ def run_chat_turn(
             reply=reply, configured=provider.is_configured(), persona=active_persona
         )
 
-    agent_id = DEFAULT_AGENT_ID
+    decision = router.route(effective)
+    spec = specs.get_agent(decision.agent_id)
+    agent_id = spec.id
+    agent_executor = specs.executor_for(spec, executor)
+    context = build_turn_context(settings, spec, personas.PERSONAS[active_id])
     # Histórico lido antes de salvar a mensagem atual, que vai separada ao provedor
     history = services.get_chat_history(db_path, limit=settings.chat_history_limit, for_llm=True)
     user_msg = services.save_chat_message(
@@ -140,17 +172,20 @@ def run_chat_turn(
         trigger=trigger,
         persona_id=active_id,
         agent_id=agent_id,
-        route_reason="padrão",
+        route_reason=decision.reason,
+        model_requested=context.model or "",
         user_message_id=user_msg["id"],
         tz=tz,
     )
     turn_executor = (
-        telemetry.InstrumentedExecutor(executor, run_id) if run_id is not None else executor
+        telemetry.InstrumentedExecutor(agent_executor, run_id)
+        if run_id is not None
+        else agent_executor
     )
 
     started = time.perf_counter()
     try:
-        result = provider.respond(effective, history, turn_executor)
+        result = provider.respond(decision.text, history, turn_executor, context=context)
     except Exception as exc:
         elapsed = int((time.perf_counter() - started) * 1000)
         telemetry.finish_run(

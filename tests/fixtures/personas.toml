@@ -1,0 +1,28 @@
+# Personas fictícias usadas só pelos testes (tests/conftest.py aponta PERSONAS_FILE para cá).
+default = "assistente"
+
+[[persona]]
+id = "assistente"
+name = "Assistente"
+aliases = ["assistente"]
+
+[[persona]]
+id = "dona_ana"
+name = "Dona Ana"
+label = "Ana"
+aliases = ["dona ana", "ana"]
+avatar = "dona_ana"
+style = "Fala com calma e carinho."
+
+[persona.voice]
+rate = 0.9
+pitch = 1.2
+sapi_rate = -1
+sapi_pitch = "+6%"
+edge_voice = "pt-BR-FranciscaNeural"
+edge_rate = "-8%"
+edge_pitch = "+10Hz"
+
+[persona.reader]
+label = "Dona Ana"
+voice_env = "FISH_DONA_ANA_ID"

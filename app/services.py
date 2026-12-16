@@ -104,11 +104,11 @@ def set_preference(
     return value
 
 
-def get_active_persona_id(db_path: Path | str, default: str = "zico_pelado") -> str:
-    """Retorna o ID da persona ativa persistida no SQLite."""
+def get_active_persona_id(db_path: Path | str, default: str | None = None) -> str:
+    """Retorna o ID da persona ativa persistida no SQLite (padrão: a persona inicial)."""
     from app.personas import DEFAULT_PERSONA_ID, is_valid_persona_id
 
-    val = get_preference(db_path, "active_persona_id", default)
+    val = get_preference(db_path, "active_persona_id", default or DEFAULT_PERSONA_ID)
     return val if is_valid_persona_id(val) else DEFAULT_PERSONA_ID
 
 

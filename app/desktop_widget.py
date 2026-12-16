@@ -7,6 +7,7 @@ import json
 import os
 import threading
 import tkinter as tk
+import traceback
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -135,6 +136,8 @@ class FloatingAssistantApp:
         self.pending_alerts: list[dict[str, Any]] = []
         # Alertas já anunciados (texto e voz), para não repetir entre consultas
         self._announced_alerts: set[int] = set()
+        # Falha do teste de fumaça (o Tk engole exceções de callbacks; main() a devolve)
+        self.smoke_error: BaseException | None = None
 
         self.root = tk.Tk()
         self.root.title("Assistente Pessoal")
@@ -161,7 +164,7 @@ class FloatingAssistantApp:
             self.root.after(3000, self._poll_persona_loop)
             self.root.after(1500, self._poll_alerts_loop)
         else:
-            self.root.after(120, self._run_smoke_assertions)
+            self.root.after(120, self._run_smoke_safely)
 
     def _load_avatar_height(self) -> int:
         if self.smoke_test:
@@ -214,7 +217,7 @@ class FloatingAssistantApp:
         self.avatar_lbl.pack(padx=4, pady=(2, 0))
         self.badge_lbl = tk.Label(
             self.collapsed_frame,
-            text="Zico pelado",
+            text=PERSONAS[DEFAULT_PERSONA_ID].name,
             bg=BG_CARD,
             fg=ACCENT,
             font=("Segoe UI", 9, "bold"),
@@ -248,15 +251,13 @@ class FloatingAssistantApp:
             command=lambda: self._set_avatar_size(DEFAULT_AVATAR_HEIGHT),
         )
         self.context_menu.add_separator()
-        self.context_menu.add_command(
-            label="Zico pelado",
-            command=lambda: self._on_switch_clicked("zico_pelado"),
-        )
-        self.context_menu.add_command(
-            label="Painho (Lule)",
-            command=lambda: self._on_switch_clicked("lule"),
-        )
-        self.context_menu.add_separator()
+        if len(PERSONAS) > 1:
+            for pid, persona in PERSONAS.items():
+                self.context_menu.add_command(
+                    label=persona.label or persona.name,
+                    command=lambda p=pid: self._on_switch_clicked(p),
+                )
+            self.context_menu.add_separator()
         self.context_menu.add_command(label="Abrir chat", command=self._show_expanded)
         self.context_menu.add_command(label="Fechar", command=self.close)
 
@@ -281,7 +282,7 @@ class FloatingAssistantApp:
         title_box.pack(side="left", fill="x", expand=True)
         self.exp_name_lbl = tk.Label(
             title_box,
-            text="Zico pelado",
+            text=PERSONAS[DEFAULT_PERSONA_ID].name,
             bg=BG_CARD,
             fg=TEXT_MAIN,
             font=("Segoe UI", 10, "bold"),
@@ -334,10 +335,12 @@ class FloatingAssistantApp:
         bar = tk.Frame(self.expanded_frame, bg=BG_MAIN, padx=10, pady=6)
         bar.pack(fill="x")
         self.persona_buttons: dict[str, tk.Button] = {}
-        for pid, p_label in (("zico_pelado", "Zico pelado"), ("lule", "Painho")):
+        # Botões de troca só fazem sentido com duas ou mais personas
+        switchable = PERSONAS.items() if len(PERSONAS) > 1 else ()
+        for pid, persona in switchable:
             btn = tk.Button(
                 bar,
-                text=p_label,
+                text=persona.label or persona.name,
                 command=lambda p=pid: self._on_switch_clicked(p),
                 bg=BG_INPUT,
                 fg=TEXT_MUTED,
@@ -792,8 +795,21 @@ class FloatingAssistantApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _run_smoke_safely(self) -> None:
+        try:
+            self._run_smoke_assertions()
+        except Exception as exc:
+            self.smoke_error = exc
+            traceback.print_exc()
+            self.close()
+
     def _run_smoke_assertions(self) -> None:
-        self.set_active_persona("lule")
+        # Segunda persona do arquivo, se houver; senão a padrão
+        ids = list(PERSONAS)
+        target = ids[1] if len(ids) > 1 else DEFAULT_PERSONA_ID
+        self.set_active_persona(target)
+        assert self.active_persona_id == target
+        assert len(self.persona_buttons) == (len(ids) if len(ids) > 1 else 0)
         self._show_expanded()
         self.root.update_idletasks()
         self._show_collapsed()
@@ -844,7 +860,7 @@ def main() -> int:
         smoke_test=args.smoke_test,
     )
     app.run()
-    return 0
+    return 1 if app.smoke_error else 0
 
 
 if __name__ == "__main__":

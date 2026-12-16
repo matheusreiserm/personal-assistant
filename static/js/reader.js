@@ -1,7 +1,52 @@
+import { api, AuthRequiredError } from './api.js';
+
 const form = document.querySelector('#reader-form');
 const status = document.querySelector('#reader-status');
 const player = document.querySelector('#reader-player');
 const download = document.querySelector('#reader-download');
+const voiceSelect = form.querySelector('select[name="voice"]');
+const submitButton = form.querySelector('button');
+const NO_VOICES = 'Nenhuma voz do Leitor configurada (veja config/personas.toml).';
+const LOAD_ERROR = 'Não foi possível carregar as vozes do Leitor.';
+let busy = false;
+let hasVoices = false;
+
+function syncButton() {
+  submitButton.disabled = busy || !hasVoices;
+}
+
+// Vozes = personas com bloco [persona.reader]; valor enviado = id da persona
+async function loadVoices() {
+  let data;
+  try {
+    data = await api.getPersonas();
+  } catch (err) {
+    if (!(err instanceof AuthRequiredError) && !hasVoices) status.textContent = LOAD_ERROR;
+    return;
+  }
+  const voices = (data.personas || []).filter((p) => p.reader_label);
+  const previous = voiceSelect.value;
+  voiceSelect.innerHTML = '';
+  for (const p of voices) {
+    const option = document.createElement('option');
+    option.value = p.id;
+    option.textContent = p.reader_label;
+    voiceSelect.appendChild(option);
+  }
+  const ids = voices.map((p) => p.id);
+  const activeId = data.active_persona?.id;
+  if (ids.includes(previous)) voiceSelect.value = previous;
+  else if (ids.includes(activeId)) voiceSelect.value = activeId;
+  hasVoices = voices.length > 0;
+  voiceSelect.disabled = !hasVoices;
+  if (!hasVoices) status.textContent = NO_VOICES;
+  else if ([NO_VOICES, LOAD_ERROR].includes(status.textContent)) status.textContent = '';
+  syncButton();
+}
+
+document.querySelector('.nav-btn[data-tab="reader"]')?.addEventListener('click', loadVoices);
+syncButton();
+loadVoices();
 
 function* passages(text) {
   for (let paragraph of text.trim().split(/\n\s*\n/u)) {
@@ -41,10 +86,11 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form));
   const chunks = [...passages(values.text)];
-  const button = form.querySelector('button');
-  if (button.disabled) return;
+  if (busy) return;
+  if (!hasVoices || !values.voice) { status.textContent = NO_VOICES; return; }
   if (!chunks.length) { status.textContent = 'Digite o texto para leitura.'; return; }
-  button.disabled = true;
+  busy = true;
+  syncButton();
   let part = 0;
   try {
     const audio = [];
@@ -73,6 +119,7 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     status.textContent = `Trecho ${part}: ${error.message}`;
   } finally {
-    button.disabled = false;
+    busy = false;
+    syncButton();
   }
 });

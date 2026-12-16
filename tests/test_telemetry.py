@@ -79,7 +79,8 @@ def test_chat_turn_records_run_and_tool_calls(client: TestClient) -> None:
     assert len(runs) == 1
     run = runs[0]
     assert (run["status"], run["agent_id"], run["trigger"]) == ("ok", "geral", "chat")
-    assert run["persona_id"] == "zico_pelado"
+    assert run["persona_id"] == "assistente"
+    assert (run["route_reason"], run["model_requested"]) == ("padrão", "")
     assert run["finished_at"] and run["latency_ms"] >= 0
     assert [(c["tool"], c["ok"]) for c in run["tool_calls"]] == [("add_shopping_items", True)]
     assert run["tool_calls"][0]["args"] == {"items": ["café", "leite"]}
@@ -93,7 +94,7 @@ def test_chat_turn_records_run_and_tool_calls(client: TestClient) -> None:
 
 
 def test_persona_switch_only_creates_no_run(client: TestClient) -> None:
-    assert client.post("/api/chat", json={"message": "chama o Painho"}).status_code == 200
+    assert client.post("/api/chat", json={"message": "chama a Dona Ana"}).status_code == 200
 
     assert client.get("/api/runs").json()["runs"] == []
     msgs = client.get("/api/chat").json()["messages"]
@@ -114,7 +115,7 @@ def test_tool_exception_is_recorded_and_reraised(test_settings: Settings) -> Non
         "explode": ToolSpec("explode", "sempre falha", schemas.ShoppingListInput, explode)
     }
     run_id = telemetry.start_run(
-        test_settings.db_path, trigger="chat", persona_id="lule", agent_id="geral"
+        test_settings.db_path, trigger="chat", persona_id="dona_ana", agent_id="geral"
     )
     assert run_id is not None
     executor = telemetry.InstrumentedExecutor(ToolExecutor(test_settings, registry=registry), run_id)
@@ -261,5 +262,5 @@ def test_log_file_has_metadata_but_not_message_text(
 
     log = (test_settings.log_dir / "assistant.log").read_text(encoding="utf-8")
     assert "tool=add_shopping_items ok=True" in log
-    assert "agente=geral persona=zico_pelado status=ok" in log
+    assert "agente=geral persona=assistente status=ok" in log
     assert "café" not in log and "leite" not in log
