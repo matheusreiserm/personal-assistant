@@ -720,7 +720,14 @@ def build_default_registry() -> dict[str, ToolSpec]:
             handler=_h_timeline,
         ),
     ]
-    return {spec.name: spec for spec in specs}
+    # Integrações externas (app/integrations/*.py) acrescentam as próprias tools
+    from app.integrations import integration_tools
+
+    specs.extend(integration_tools())
+    registry = {spec.name: spec for spec in specs}
+    if len(registry) != len(specs):
+        raise ValueError("Há tools com nome repetido no registro.")
+    return registry
 
 
 class ToolExecutor:
