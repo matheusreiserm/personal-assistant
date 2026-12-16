@@ -176,6 +176,16 @@ def test_default_review_model_is_none_in_context(settings: Settings) -> None:
     assert provider.calls[0]["context"].model is None
 
 
+def test_review_falls_back_to_deep_model_of_agents(settings: Settings) -> None:
+    _week_data(settings)
+    settings.gemini_deep_model = "modelo-profundo"
+    provider = SpyProvider([ok()])
+    watchdog.tick(settings, at(6, 19), provider=provider)
+    assert provider.calls[0]["context"].model == "modelo-profundo"
+    [run] = _runs(settings)
+    assert run["model_requested"] == "modelo-profundo"
+
+
 def test_review_only_after_scheduled_moment_of_the_week(settings: Settings) -> None:
     settings.review_weekday = 2  # quarta-feira
     for i in range(5):

@@ -451,13 +451,15 @@ def run_weekly_review(
     attempt = attempts + 1
     _save_review_attempt(settings, week, attempt, now)
     request = review_request(review_package_json(package), week)
+    # REVIEW_MODEL, senão o modelo "deep" dos agentes, senão o padrão do provedor
+    review_model = settings.review_model or settings.gemini_deep_model
     run_id = telemetry.start_run(
         db,
         trigger="watchdog",
         persona_id="",
         agent_id=REVIEW_AGENT_ID,
         route_reason="revisão semanal",
-        model_requested=settings.review_model,
+        model_requested=review_model,
         tz=tz,
     )
     started = time.perf_counter()
@@ -477,7 +479,7 @@ def run_weekly_review(
     try:
         context = TurnContext(
             system_instruction=REVIEW_PROMPT_PATH.read_text(encoding="utf-8"),
-            model=settings.review_model or None,
+            model=review_model or None,
         )
         result = provider.respond(
             user_message=request,
