@@ -7,6 +7,29 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `app/integrations/` package with automatic discovery: each module exposes
+  `TOOLS: list[ToolSpec]`, added to the 28 core tools in `build_default_registry()`
+  (46 tools in total). A tool without credentials stays registered and returns `ok=False`
+  saying what to configure.
+- Obsidian integration (`obsidian_search`, `obsidian_read`, `obsidian_create_note`,
+  `obsidian_append_daily`); vault from `OBSIDIAN_VAULT` or auto-detected from
+  `%APPDATA%\obsidian\obsidian.json`.
+- Waze integration (`waze_navigate`, deep link); "casa" and "trabalho" come from memories
+  with topic `endereço <apelido>`.
+- Spotify integration (play, pause, next, previous, now playing, volume) with PKCE login
+  through `scripts/conectar_spotify.py` (`SPOTIFY_CLIENT_ID`, redirect
+  `http://127.0.0.1:8888/callback`; playback control needs Premium).
+- Google integration (Calendar, Tasks, Gmail summary) with login through
+  `scripts/conectar_google.py` (`GOOGLE_CREDENTIALS_FILE`, `GOOGLE_TOKEN_FILE`, default
+  `data/google/`). The watchdog daily digest gains an agenda line when connected.
+- Optional local LLM provider, Ollama (`ASSISTANT_LLM_PROVIDER=ollama`, `OLLAMA_BASE_URL`,
+  `OLLAMA_MODEL`, `OLLAMA_NUM_CTX`).
+- Background launcher `scripts/iniciar_fundo.py` (hidden server plus floating window,
+  single instance, stops the server when the window closes) and
+  `scripts/inicio_automatico.ps1` (Startup-folder shortcut; `-Remover` turns it off).
+
 ### Changed
 
 - The project is personal again, not open source: LICENSE, SECURITY.md, CONTRIBUTING.md,

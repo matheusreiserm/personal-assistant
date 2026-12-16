@@ -6,7 +6,7 @@ instalável no navegador do PC e no iPhone. Você conversa com ele no chat, e el
 lista de compras, das tarefas, dos lembretes, do estoque de alimentos, da memória de
 fatos pessoais e dos registros de vida (hábitos, sessões de foco, métricas e notas).
 
-O modelo de linguagem (Google Gemini) só pode acionar **28 ferramentas tipadas**; nunca
+O modelo de linguagem (Google Gemini) só pode acionar **ferramentas tipadas** (28 do núcleo, mais as das integrações); nunca
 executa SQL nem comandos de shell. Sem chave de API o chat fica desligado, mas todas as
 outras abas funcionam localmente.
 
@@ -155,9 +155,52 @@ mudar qualquer valor.
 | `REVIEW_MODEL` | vazio | Modelo da revisão. Vazio = `GEMINI_DEEP_MODEL`, depois `GEMINI_MODEL`. |
 | `REVIEW_MIN_EVENTS` | `5` | Mínimo de registros de vida mais tarefas concluídas na semana; abaixo dele o modelo não é chamado. |
 | `RETENTION_DAYS` | `90` | Telemetria e alertas fechados mais antigos que isso são apagados uma vez por dia. `0` desliga. |
-| `ASSISTANT_LLM_PROVIDER` | vazio | `fake` usa o provedor determinístico offline (testes e CI). |
+| `ASSISTANT_LLM_PROVIDER` | vazio | Vazio = Gemini; `ollama` usa o modelo local; `fake` usa o provedor determinístico offline (testes e CI). |
+| `OBSIDIAN_VAULT` | vazio | Pasta do cofre do Obsidian. Vazio = detecta pelo `%APPDATA%\obsidian\obsidian.json`. |
+| `SPOTIFY_CLIENT_ID` | vazio | Client ID do app do Spotify (ver Integrações). |
+| `GOOGLE_CREDENTIALS_FILE` | `data/google/credentials.json` | JSON do cliente OAuth do Google. |
+| `GOOGLE_TOKEN_FILE` | `data/google/token.json` | Token gravado por `scripts/conectar_google.py`. |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Endereço do Ollama. |
+| `OLLAMA_MODEL` | `qwen3:4b` | Modelo local. |
+| `OLLAMA_NUM_CTX` | `8192` | Janela de contexto pedida ao Ollama. |
 
 O `iniciar.sh` também lê `ASSISTANT_PYTHON`: um Python já pronto, que dispensa o `.venv`.
+
+## Integrações
+
+Cada integração fica em `app/integrations/` e soma as próprias tools às do núcleo. Sem a
+conexão feita, a tool responde que falta configurar e diz o quê.
+
+- **Obsidian:** busca, lê e cria notas e acrescenta à nota do dia. Defina `OBSIDIAN_VAULT`
+  no `.env`; vazio, o app acha o cofre pelo `%APPDATA%\obsidian\obsidian.json`.
+- **Waze:** abre a navegação por deep link. "casa" e "trabalho" vêm das memórias com tópico
+  `endereço <apelido>`.
+- **Spotify:** toca, pausa, passa e volta faixa, ajusta o volume e mostra o que toca.
+  Controlar a reprodução exige conta Premium. Crie um app em developer.spotify.com com o
+  redirect `http://127.0.0.1:8888/callback`, ponha o Client ID em `SPOTIFY_CLIENT_ID` no
+  `.env` e rode uma vez `.venv\Scripts\python.exe scripts\conectar_spotify.py`.
+- **Google (Agenda, Tasks e resumo do Gmail):** no Google Cloud Console, crie um cliente
+  OAuth do tipo "App para computador" e ative a Calendar API, a Tasks API e a Gmail API.
+  Salve o JSON em `data/google/credentials.json` e rode uma vez
+  `.venv\Scripts\python.exe scripts\conectar_google.py`. Com a conta conectada, o resumo
+  diário do vigia ganha a linha da Agenda. Os caminhos mudam com `GOOGLE_CREDENTIALS_FILE`
+  e `GOOGLE_TOKEN_FILE`.
+- **Ollama (modelo local, opcional):** instale o Ollama, rode `ollama pull qwen3:4b` e
+  ponha `ASSISTANT_LLM_PROVIDER=ollama` no `.env`. `OLLAMA_BASE_URL`, `OLLAMA_MODEL` e
+  `OLLAMA_NUM_CTX` ajustam o resto.
+
+Com o Gemini como provedor, o texto que as tools devolvem vai para o Gemini: notas do
+Obsidian lidas e e-mails do Gmail resumidos saem do computador. Com o Ollama, ficam locais.
+
+### Abrir junto com o Windows
+
+```powershell
+.\scripts\inicio_automatico.ps1             # cria o atalho na pasta Inicializar
+.\scripts\inicio_automatico.ps1 -Remover    # desliga
+```
+
+No logon, `scripts/iniciar_fundo.py` sobe o servidor oculto e abre a janela flutuante. Só
+roda uma instância, e fechar a janela encerra o servidor que ele subiu.
 
 ## Personas
 
@@ -184,7 +227,7 @@ prioridade.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                   # 322 testes, offline, sem chave de API
+python -m pytest                   # 386 testes, offline, sem chave de API
 python scripts/verify_e2e.py       # servidor Uvicorn real com o provedor falso, inclusive reinício
 python scripts/verify_e2e.py --live-gemini   # o mesmo fluxo com o Gemini real
 ruff check .
@@ -207,6 +250,8 @@ usa uma função que depende de um provedor externo:
 - **Google Gemini:** mensagens do chat, histórico recente, resultados das ferramentas e,
   na revisão semanal, os números calculados da semana, a linha do tempo e as suas regras
   salvas.
+- **Gemini, também pelas integrações:** notas do Obsidian lidas e e-mails do Gmail
+  resumidos entram na conversa e seguem para o Gemini (não com o Ollama).
 - **Fish Audio:** o texto colado no Leitor, quando você toca em **Gerar áudio**.
 - **Microsoft, via edge-tts:** o texto das respostas, quando a voz está ligada ou você
   toca em **▶ Ouvir**.

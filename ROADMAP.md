@@ -2,6 +2,16 @@
 
 Lista de trabalho pessoal, sem datas. Cada item cita o arquivo por onde começar.
 
+## Integrações
+
+Prontas: Obsidian, Waze, Spotify, Google (Agenda, Tasks e Gmail), provedor Ollama e início
+automático com o Windows (ver `app/integrations/`, `app/llm/ollama.py` e `scripts/`).
+
+- **Google Keep.** Não há API para conta pessoal; só existe para Workspace. Sem caminho
+  hoje.
+- **Positivo Casa Inteligente.** Usa a nuvem Tuya; depende de testar o pareamento dos
+  aparelhos antes de escrever `app/integrations/` correspondente.
+
 ## Pequenas
 
 - **Configuração do Fish no `Settings`.** `app/routes/reader.py` lê `FISH_API_KEY` e
@@ -38,6 +48,6 @@ Lista de trabalho pessoal, sem datas. Cada item cita o arquivo por onde começar
   rota autenticada com a API de backup do SQLite e um botão no Diagnóstico resolveriam.
 - **Janela flutuante no macOS e no Linux.** `app/desktop_widget.py` depende do
   `-transparentcolor` do Tkinter e do `winmm` para o áudio.
-- **Testes automatizados da interface.** Os 322 testes de `tests/` cobrem API, serviços e
+- **Testes automatizados da interface.** Os 386 testes de `tests/` cobrem API, serviços e
   agentes, mas nada exercita `static/js/`; uma suíte de navegador com o provedor falso
   pegaria regressões do frontend.

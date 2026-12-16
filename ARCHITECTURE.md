@@ -41,10 +41,11 @@ personal-assistant/
 │   ├── services.py         # Regras de negócio e SQL de compras, tarefas, lembretes,
 │   │                       # estoque, memória, chat, preferências e pendências
 │   ├── lifelog.py          # Registros de vida, estatísticas, linha do tempo e importação
-│   ├── tools.py            # Registro das 28 tools e ToolExecutor (trava de confirmação)
+│   ├── tools.py            # Registro das tools (28 do núcleo + integrações) e ToolExecutor (trava de confirmação)
 │   ├── telemetry.py        # agent_runs, tool_calls, InstrumentedExecutor e log rotativo
 │   ├── watchdog.py         # Vigia: regras, revisão semanal, retenção e laço do lifespan
 │   ├── main.py             # create_app(), lifespan, estáticos e avatares
+│   ├── integrations/       # Um módulo por serviço (obsidian, waze, spotify, google) + _google_auth.py
 │   ├── agents/
 │   │   ├── orchestrator.py   # Turno: persona -> pendência -> roteador -> agente -> provedor
 │   │   ├── router.py         # Roteador por regras (sem modelo)
@@ -58,6 +59,7 @@ personal-assistant/
 │   └── llm/
 │       ├── base.py         # LLMProvider, TurnContext, ChatTurnResult
 │       ├── gemini.py       # GeminiProvider com cadeia de modelos e fallback
+│       ├── ollama.py       # OllamaProvider: modelo local opcional (ASSISTANT_LLM_PROVIDER=ollama)
 │       └── fake.py         # Provedor determinístico offline
 ├── config/
 │   └── personas.toml       # Personas Zico pelado e Lule/Painho (um personas.local.toml opcional fica fora do Git)
@@ -66,6 +68,10 @@ personal-assistant/
 │   ├── avatars/            # zico_pelado.png e painho.png
 │   └── js/                 # api, state, chat, tabs, alerts, reader, app
 ├── scripts/
+│   ├── conectar_google.py    # Login OAuth único (Agenda, Tasks, Gmail)
+│   ├── conectar_spotify.py   # Login PKCE único do Spotify
+│   ├── iniciar_fundo.py      # Servidor oculto + janela flutuante, instância única
+│   ├── inicio_automatico.ps1 # Atalho na pasta Inicializar (-Remover desliga)
 │   ├── importar_life_log.py  # Importação de registros de vida (CSV/JSON)
 │   ├── qr_helper.py          # QR Code no terminal (segno)
 │   └── verify_e2e.py         # Validação com Uvicorn real, auth e reinício
@@ -140,7 +146,7 @@ Tabelas (todas as datas em ISO-8601; as locais com offset do fuso configurado):
     `value` (REAL), `unit`, `note`, `occurred_at`, `source` (`chat` | `tab` | `import`),
     `import_key` (UNIQUE, NULL fora da importação), `created_at`.
 
-## 4. Ferramentas tipadas (28)
+## 4. Ferramentas tipadas (28 do núcleo + 18 das integrações)
 
 O modelo **nunca** executa SQL ou shell: só aciona tools do `ToolExecutor`, com
 argumentos validados por Pydantic. Toda tool devolve
@@ -159,8 +165,21 @@ pílulas. Chamada fora do registro volta com `ok=false`.
 - **Registros de vida (6):** `log_life_entry`, `list_life_entries`, `delete_life_entry`,
   `get_life_stats`, `get_productivity_stats`, `get_activity_timeline`.
 
-Toda tool nova é tipada em `app/schemas.py`, registrada em `build_default_registry()` e
-listada aqui.
+- **Integrações (18):** Obsidian (`obsidian_search`, `obsidian_read`, `obsidian_create_note`,
+  `obsidian_append_daily`), Waze (`waze_navigate`), Spotify (`spotify_play`, `spotify_pause`,
+  `spotify_next`, `spotify_previous`, `spotify_now_playing`, `spotify_volume`) e Google
+  (`google_calendar_list`, `google_calendar_create`, `google_calendar_delete`,
+  `google_tasks_list`, `google_tasks_add`, `google_tasks_complete`, `gmail_summary`).
+
+**Descoberta automática.** Cada módulo de `app/integrations/` expõe `TOOLS: list[ToolSpec]`;
+`build_default_registry()` soma essas listas às 28 do núcleo, sem lista central a editar
+(46 tools no total). A tool de uma integração sem credencial continua registrada e
+devolve `ok=false` explicando o que configurar (variável do `.env` ou script
+`scripts/conectar_*.py`), em vez de sumir do registro.
+
+Toda tool nova do núcleo é tipada em `app/schemas.py`, registrada em
+`build_default_registry()` e listada aqui; uma integração nova só precisa de um módulo em
+`app/integrations/`.
 
 ## 5. Datas e fuso
 
@@ -223,7 +242,7 @@ apelidos; uma mensagem que só troca a persona é respondida localmente.
 
 | Agente | Tools | Modelo | Contexto extra |
 | --- | --- | --- | --- |
-| `geral` (padrão) | todas as 28 | `fast` (`GEMINI_MODEL`) | — |
+| `geral` (padrão) | todas (28 do núcleo + 18 das integrações) | `fast` (`GEMINI_MODEL`) | — |
 | `vida` | 11: as 6 de registros de vida, `list_tasks`, `get_daily_summary`, `list_reminders`, `search_memory`, `save_memory` | `deep` (`GEMINI_DEEP_MODEL`, se houver) | `vida_context`: regras pessoais (memórias com tópico "regra…") e resumo de hoje, marcados como dados |
 
 O prompt do turno segue sempre a ordem: regras base → prompt do agente
@@ -410,7 +429,7 @@ exige limpar o cache.
   `python -m app.desktop_widget`.
 - **macOS/Linux:** `iniciar.sh [local|iphone]`; `cloudflared` no PATH ou em
   `tools/cloudflared`. A janela flutuante não existe fora do Windows.
-- **Testes:** `python -m pytest` (322 testes, offline, sem chave; provedor falso e banco
+- **Testes:** `python -m pytest` (386 testes, offline, sem chave; provedor falso e banco
   temporário) e `python scripts/verify_e2e.py` (Uvicorn real, 8 comandos, auth externo e
   persistência após reinício; `--live-gemini` usa o Gemini real).
 - **Lint:** `ruff check .` (regras em `pyproject.toml`). `ruff format` ainda não foi
