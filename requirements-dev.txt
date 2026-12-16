@@ -1,0 +1,4 @@
+# Testes e lint (o CI usa este arquivo; a versão do ruff também vale para o job de lint).
+-r requirements.txt
+pytest>=9.2,<10
+ruff>=0.17.7,<0.18
