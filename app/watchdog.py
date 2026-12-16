@@ -153,9 +153,14 @@ def daily_digest_alerts(
     findings: list[HealthFinding],
     now: datetime,
     digest_hour: int,
+    agenda: list[str] | str | None = None,
 ) -> list[AlertDraft]:
     """Resumo do dia, uma vez por dia a partir de digest_hour, em ordem fixa:
-    atrasadas -> para hoje -> lembretes de hoje -> linha de saúde."""
+    atrasadas -> para hoje -> lembretes de hoje -> Agenda -> linha de saúde.
+
+    agenda: None omite a linha (Google não conectado); lista = eventos de hoje; texto =
+    aviso de falha na leitura da Agenda.
+    """
     if now.hour < digest_hour:
         return []
     today_iso = now.date().isoformat()
@@ -175,8 +180,12 @@ def daily_digest_alerts(
         f"1. Atrasadas: {overdue_txt or 'nenhuma'}",
         f"2. Para hoje: {today_txt or 'nenhuma'}",
         f"3. Lembretes: {rem_txt or 'nenhum'}",
-        health_line(findings),
     ]
+    if isinstance(agenda, str):
+        lines.append(f"4. Agenda: {agenda}")
+    elif agenda is not None:
+        lines.append(f"4. Agenda: {_join_capped(agenda) or 'nada marcado'}")
+    lines.append(health_line(findings))
     return [AlertDraft("daily_digest", f"daily_digest:{today_iso}", "Resumo do dia", "\n".join(lines))]
 
 
@@ -580,6 +589,28 @@ def apply_retention(settings: Settings, now: datetime) -> dict[str, int] | None:
 
 
 # --- Ciclo ---
+AGENDA_UNAVAILABLE = "não consegui ler a Google Agenda agora"
+
+
+def _digest_agenda(settings: Settings, now: datetime) -> list[str] | str | None:
+    """Eventos de hoje da Google Agenda para o resumo, só quando ele vai ser gravado.
+
+    Consulta o Google uma vez por dia (o resumo já gravado não chama a rede de novo) e
+    nunca levanta: falha vira um aviso na linha da Agenda.
+    """
+    if now.hour < settings.digest_hour:
+        return None
+    if _alert_exists(settings.db_path, f"daily_digest:{now.date().isoformat()}"):
+        return None
+    try:
+        from app.integrations import google
+
+        return google.digest_agenda(settings, now)
+    except Exception as exc:
+        logger.warning("vigia: Agenda do Google indisponível no resumo (%s)", type(exc).__name__)
+        return AGENDA_UNAVAILABLE
+
+
 def tick(
     settings: Settings,
     now: datetime | None = None,
@@ -627,7 +658,12 @@ def tick(
     collect(
         "daily_digest",
         lambda: daily_digest_alerts(
-            pending_tasks(), pending_reminders(), findings, current, settings.digest_hour
+            pending_tasks(),
+            pending_reminders(),
+            findings,
+            current,
+            settings.digest_hour,
+            agenda=_digest_agenda(settings, current),
         ),
     )
     collect("health", lambda: health_alerts(findings, current))

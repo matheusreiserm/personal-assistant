@@ -28,6 +28,15 @@ def _parse_int(value: str | None, default: int, minimum: int, maximum: int) -> i
     return max(minimum, min(maximum, parsed))
 
 
+def _optional_path(value: str | None) -> Path | None:
+    """Caminho do ambiente (relativo à raiz do projeto); vazio = None (usa o padrão)."""
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else BASE_DIR / path
+
+
 @dataclass(slots=True)
 class Settings:
     """Configurações de execução do Assistente Pessoal."""
@@ -68,6 +77,19 @@ class Settings:
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
     ollama_num_ctx: int = 8192
+    # Conta Google (OAuth "app instalado"); None = data/google/ ao lado do banco
+    google_credentials_file: Path | None = None
+    google_token_file: Path | None = None
+
+    @property
+    def google_credentials_path(self) -> Path:
+        """JSON do cliente OAuth (Desktop) baixado do Google Cloud Console."""
+        return self.google_credentials_file or self.db_path.parent / "google" / "credentials.json"
+
+    @property
+    def google_token_path(self) -> Path:
+        """Token com refresh gravado por scripts/conectar_google.py."""
+        return self.google_token_file or self.db_path.parent / "google" / "token.json"
 
     @property
     def tzinfo(self) -> ZoneInfo:
@@ -153,4 +175,6 @@ class Settings:
             ),
             ollama_model=os.getenv("OLLAMA_MODEL", "qwen3:4b").strip() or "qwen3:4b",
             ollama_num_ctx=_parse_int(os.getenv("OLLAMA_NUM_CTX"), 8192, 512, 131072),
+            google_credentials_file=_optional_path(os.getenv("GOOGLE_CREDENTIALS_FILE")),
+            google_token_file=_optional_path(os.getenv("GOOGLE_TOKEN_FILE")),
         )
