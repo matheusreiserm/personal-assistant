@@ -52,6 +52,14 @@ class Settings:
     digest_hour: int = 8
     overdue_hour: int = 17
     pending_action_ttl_s: int = 600
+    # Revisão semanal (IA, dentro do vigia) e retenção: desligadas no dataclass para os
+    # testes; from_env liga a revisão e usa 90 dias de retenção por padrão
+    review_enabled: bool = False
+    review_weekday: int = 6  # 0 = segunda … 6 = domingo
+    review_hour: int = 19
+    review_model: str = ""  # vazio = modelo padrão do provedor
+    review_min_events: int = 5
+    retention_days: int = 0  # 0 desliga
 
     @property
     def tzinfo(self) -> ZoneInfo:
@@ -118,4 +126,10 @@ class Settings:
             digest_hour=_parse_int(os.getenv("DIGEST_HOUR"), 8, 0, 23),
             overdue_hour=_parse_int(os.getenv("OVERDUE_HOUR"), 17, 0, 23),
             pending_action_ttl_s=ttl_min * 60,
+            review_enabled=_parse_bool(os.getenv("REVIEW_ENABLED"), default=True),
+            review_weekday=_parse_int(os.getenv("REVIEW_WEEKDAY"), 6, 0, 6),
+            review_hour=_parse_int(os.getenv("REVIEW_HOUR"), 19, 0, 23),
+            review_model=os.getenv("REVIEW_MODEL", "").strip(),
+            review_min_events=_parse_int(os.getenv("REVIEW_MIN_EVENTS"), 5, 1, 1000),
+            retention_days=_parse_int(os.getenv("RETENTION_DAYS"), 90, 0, 3650),
         )

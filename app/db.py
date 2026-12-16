@@ -247,6 +247,53 @@ def _v5_life_log(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_life_log_time ON life_log(occurred_at)")
 
 
+def _v6_alerts_open_rules(conn: sqlite3.Connection) -> None:
+    # Reconstrói alerts sem o CHECK de rule (regras novas, como weekly_review); a regra
+    # passa a ser validada em Python (watchdog.ALERT_RULES). Status e dedupe_key mantêm
+    # as restrições. O SQLite não altera CHECK no lugar: tabela nova, cópia, troca.
+    conn.execute(
+        """
+        CREATE TABLE alerts_v6 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule TEXT NOT NULL,
+            dedupe_key TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            ref_type TEXT,
+            ref_id INTEGER,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'acked', 'dismissed', 'snoozed')),
+            created_at TEXT NOT NULL,
+            closed_at TEXT
+        )
+        """
+    )
+    old_seq = None
+    has_alerts = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alerts'"
+    ).fetchone()
+    if has_alerts:  # sempre, salvo em bancos montados à mão nos testes
+        columns = (
+            "id, rule, dedupe_key, title, message, ref_type, ref_id, status, created_at, closed_at"
+        )
+        conn.execute(f"INSERT INTO alerts_v6 ({columns}) SELECT {columns} FROM alerts")
+        # Preserva o contador do AUTOINCREMENT: ids de alertas apagados não voltam a ser
+        # usados (a PWA guarda os ids já anunciados).
+        old_seq = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'alerts'").fetchone()
+        conn.execute("DROP TABLE alerts")
+    conn.execute("ALTER TABLE alerts_v6 RENAME TO alerts")
+    if old_seq is not None:
+        updated = conn.execute(
+            "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'alerts'", (old_seq[0],)
+        ).rowcount
+        if not updated:
+            conn.execute(
+                "INSERT INTO sqlite_sequence (name, seq) VALUES ('alerts', ?)", (old_seq[0],)
+            )
+    conn.execute("CREATE INDEX idx_alerts_status ON alerts(status, id)")
+    conn.execute("CREATE INDEX idx_alerts_ref ON alerts(ref_type, ref_id, status)")
+
+
 # Cada migração roda numa transação própria junto com o registro da versão.
 # Use conn.execute: executescript faz COMMIT implícito e quebraria a atomicidade.
 MIGRATIONS: dict[int, Migration] = {
@@ -254,6 +301,7 @@ MIGRATIONS: dict[int, Migration] = {
     3: _v3_telemetry,
     4: _v4_alerts_and_confirmations,
     5: _v5_life_log,
+    6: _v6_alerts_open_rules,
 }
 
 SCHEMA_VERSION = max(MIGRATIONS)

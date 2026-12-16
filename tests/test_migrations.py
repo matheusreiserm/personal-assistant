@@ -162,6 +162,54 @@ def test_v5_creates_life_log_with_checks_and_nullable_unique_key(tmp_path: Path)
         assert conn.execute("SELECT COUNT(*) FROM life_log").fetchone() == (3,)
 
 
+def test_v6_rebuilds_alerts_without_rule_check_and_keeps_data(tmp_path: Path) -> None:
+    db_path = tmp_path / "v6.db"
+    with db.db_session(db_path) as conn:
+        conn.executescript(db.SCHEMA_SQL_V1)
+        conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (2, 'x')")
+        assert db.apply_migrations(conn, {k: v for k, v in db.MIGRATIONS.items() if k <= 5}) == [
+            3, 4, 5
+        ]
+    insert = (
+        "INSERT INTO alerts (rule, dedupe_key, title, message, ref_type, ref_id, status, "
+        "created_at, closed_at) VALUES (?, ?, 't', 'm', ?, ?, ?, '2026-12-01T08:00:00-03:00', ?)"
+    )
+    rows = [
+        ("reminder_due", "reminder:1:x", "reminder", 1, "acked", "2026-12-01T08:05:00-03:00"),
+        ("daily_digest", "daily_digest:2026-12-01", None, None, "pending", None),
+        ("health", "health:llm_errors:2026-12-01", None, None, "dismissed", "2026-12-01T09:00:00-03:00"),
+    ]
+    with _raw(db_path) as conn:
+        with pytest.raises(sqlite3.IntegrityError):  # antes da v6: CHECK fixo em rule
+            conn.execute(insert, ("weekly_review", "weekly_review:x", None, None, "pending", None))
+        conn.executemany(insert, rows)
+        conn.execute("DELETE FROM alerts WHERE id = 3")  # o contador fica acima do maior id
+        before = conn.execute("SELECT * FROM alerts ORDER BY id").fetchall()
+
+    assert db.init_db(db_path) == [6]
+    assert db.init_db(db_path) == []
+    with _raw(db_path) as conn:
+        assert conn.execute("SELECT * FROM alerts ORDER BY id").fetchall() == before
+        sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'alerts'").fetchone()[0]
+        assert "rule IN" not in sql and "alerts_v6" not in _tables(conn)
+        indexes = {
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'alerts'"
+            )
+        }
+        assert {"idx_alerts_status", "idx_alerts_ref"} <= indexes
+        new_id = conn.execute(
+            insert, ("weekly_review", "weekly_review:2026-W49", None, None, "pending", None)
+        ).lastrowid
+        assert new_id == 4  # id 3 (apagado) não é reaproveitado
+        with pytest.raises(sqlite3.IntegrityError):  # dedupe_key continua única
+            conn.execute(insert, ("health", "reminder:1:x", None, None, "pending", None))
+        with pytest.raises(sqlite3.IntegrityError):  # CHECK de status mantido
+            conn.execute(insert, ("health", "health:novo", None, None, "aberto", None))
+        assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
 def test_init_db_is_idempotent(tmp_path: Path) -> None:
     db_path = tmp_path / "repetido.db"
     db.init_db(db_path)
