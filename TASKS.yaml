@@ -1,6 +1,6 @@
 version: 1
 project: personal-assistant-mvp
-updated_at: "2026-11-30T12:49:00-03:00"
+updated_at: "2026-12-16T12:00:00-03:00"
 nodes:
   N00:
     name: Bootstrap e Ambiente Isolado
@@ -61,8 +61,58 @@ nodes:
     name: Pos-MVP Item 7 - Personas, Avatares e Janela Flutuante no Windows
     status: DONE
     notes:
-      - "Personas zico_pelado e lule (Painho) persistidas no SQLite (schema v2)"
+      - "Duas personas com a ativa persistida no SQLite (schema v2); depois trocadas pela persona neutra do arquivo TOML (N10)"
       - "Avatares PNG transparentes em static/avatars/ com cache-busting e network-first no sw.js"
       - "Janela flutuante always-on-top (app/desktop_widget.py) + vozes sinteticas SAPI/Web Speech (app/voice.py)"
       - "Modo 3 (flutuante) adicionado ao iniciar.ps1"
       - "PWA com microfone STT (pt-BR), desbloqueio de audio no Safari iOS, botao ▶ Ouvir e vozes neurais masculinas ajustadas"
+  N07:
+    name: F0 - Fundacoes (migracoes numeradas e TurnContext)
+    status: DONE
+    notes:
+      - "app/db.py: SCHEMA_SQL_V1 idempotente + MIGRATIONS numeradas, cada uma em transacao propria"
+      - "TurnContext no contrato do LLMProvider (system_instruction e model por turno)"
+  N08:
+    name: F1 - Orquestrador, telemetria e historico com IDs
+    status: DONE
+    notes:
+      - "app/agents/orchestrator.py conduz o turno; migracao 3 cria agent_runs e tool_calls"
+      - "InstrumentedExecutor, GET /api/runs e data/logs/assistant.log so com metadados"
+      - "Linhas [registro] com IDs no historico enviado ao modelo; respostas com erro ficam de fora"
+  N09:
+    name: F2 - Vigia, alertas, confirmacao no servidor e Diagnostico
+    status: DONE
+    notes:
+      - "app/watchdog.py: reminder_due, tasks_overdue, daily_digest e health; dedupe_key unica (migracao 4)"
+      - "Adiar alerta (10 min, 1 h, amanha 9h) e tool reschedule_reminder"
+      - "clear_shopping_list vira pending_action com prazo; botao ou 'sim' confirma sem chamar o modelo"
+      - "Painel Diagnostico (GET /api/diagnostics)"
+  N10:
+    name: F3 - Personas declarativas e agentes com roteador
+    status: DONE
+    notes:
+      - "config/personas.toml com persona neutra; ordem PERSONAS_FILE (ambiente) -> .env -> personas.local.toml -> personas.toml"
+      - "app/agents/specs.py (AgentSpec, prompts em .md) e app/agents/router.py (regras, sem modelo)"
+  N11:
+    name: F4 - Registros de vida e agente vida
+    status: DONE
+    notes:
+      - "life_log (migracao 5), estatisticas, produtividade, linha do tempo e /api/lifelog*"
+      - "scripts/importar_life_log.py (CSV/JSON idempotente)"
+      - "Agente vida (modelo deep, 11 tools, contexto pessoal); 6 tools novas, 28 no total"
+      - "Registro rapido e cronometro de foco na aba Hoje; selo do agente no chat"
+  N12:
+    name: F5 - Revisao semanal e retencao
+    status: DONE
+    notes:
+      - "Revisao semanal por IA no vigia (REVIEW_*): uma chamada sem tools, autoavaliacao contra a anterior"
+      - "Retencao diaria (RETENTION_DAYS); migracao 6 tira o CHECK de alerts.rule"
+  N13:
+    name: Preparacao open source (versao 0.1.0)
+    status: DONE
+    notes:
+      - "Licenca MIT, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md e modelos de issue/PR"
+      - "CI no GitHub Actions: ruff check + pytest e verify_e2e.py em Ubuntu e Windows, Python 3.11 e 3.14"
+      - "iniciar.sh para macOS/Linux; avatares e personas pessoais fora do Git"
+      - "README em ingles e portugues, ARCHITECTURE.md revisado, CHANGELOG.md e ROADMAP.md"
+      - "319 testes passando"
