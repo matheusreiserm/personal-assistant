@@ -14,6 +14,7 @@ from app.agents import router, specs
 from app.agents.vida import CONTEXT_HEADER, vida_context
 from app.config import Settings
 from app.db import init_db
+from app.integrations import integration_tools
 from app.llm.base import ChatTurnResult, LLMProvider, TurnContext
 from app.main import create_app
 from app.tools import ToolExecutor, build_default_registry
@@ -84,7 +85,7 @@ def executor(test_settings: Settings, clock: datetime) -> ToolExecutor:
 def test_life_tools_are_in_the_default_registry_and_geral_keeps_all() -> None:
     registry = build_default_registry()
     assert set(LIFE_TOOLS) <= set(registry)
-    assert len(registry) == 28
+    assert len(registry) == 28 + len(integration_tools())
     assert specs.AGENTS["geral"].tool_names is None  # todas, inclusive as novas
 
 

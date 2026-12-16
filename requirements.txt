@@ -11,3 +11,6 @@ pillow>=13,<14
 edge-tts>=7.4,<8
 httpx>=0.29,<1
 imageio-ffmpeg>=0.6,<1
+# Conta Google (Agenda, Tasks, Gmail); opcionais: o app sobe sem elas
+google-api-python-client>=2.204,<3
+google-auth-oauthlib>=1.6,<2

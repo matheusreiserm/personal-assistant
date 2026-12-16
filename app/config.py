@@ -28,6 +28,15 @@ def _parse_int(value: str | None, default: int, minimum: int, maximum: int) -> i
     return max(minimum, min(maximum, parsed))
 
 
+def _optional_path(value: str | None) -> Path | None:
+    """Caminho do ambiente (relativo à raiz do projeto); vazio = None (usa o padrão)."""
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else BASE_DIR / path
+
+
 @dataclass(slots=True)
 class Settings:
     """Configurações de execução do Assistente Pessoal."""
@@ -60,6 +69,19 @@ class Settings:
     review_model: str = ""  # vazio = modelo padrão do provedor
     review_min_events: int = 5
     retention_days: int = 0  # 0 desliga
+    # Conta Google (OAuth "app instalado"); None = data/google/ ao lado do banco
+    google_credentials_file: Path | None = None
+    google_token_file: Path | None = None
+
+    @property
+    def google_credentials_path(self) -> Path:
+        """JSON do cliente OAuth (Desktop) baixado do Google Cloud Console."""
+        return self.google_credentials_file or self.db_path.parent / "google" / "credentials.json"
+
+    @property
+    def google_token_path(self) -> Path:
+        """Token com refresh gravado por scripts/conectar_google.py."""
+        return self.google_token_file or self.db_path.parent / "google" / "token.json"
 
     @property
     def tzinfo(self) -> ZoneInfo:
@@ -132,4 +154,6 @@ class Settings:
             review_model=os.getenv("REVIEW_MODEL", "").strip(),
             review_min_events=_parse_int(os.getenv("REVIEW_MIN_EVENTS"), 5, 1, 1000),
             retention_days=_parse_int(os.getenv("RETENTION_DAYS"), 90, 0, 3650),
+            google_credentials_file=_optional_path(os.getenv("GOOGLE_CREDENTIALS_FILE")),
+            google_token_file=_optional_path(os.getenv("GOOGLE_TOKEN_FILE")),
         )
