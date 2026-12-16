@@ -49,13 +49,14 @@ def speech(passage: Passage):
     if not text:
         raise HTTPException(400, "Digite o texto para leitura.")
     reader_voice = _reader_voice(passage.voice)
-    voice = reader_voice.resolve_voice_id()
-    if not re.fullmatch(r"[0-9a-fA-F]{32}", voice):
-        raise HTTPException(400, f"Configure {reader_voice.voice_env} com o ID da voz no .env.")
+    # A chave vem antes do ID da voz: sem ela nada funciona, e é o primeiro passo a configurar
     key = os.getenv("FISH_API_KEY", "").strip()
     model = os.getenv("FISH_MODEL", "s2.1-pro-free").strip()
     if not key or model not in {"s2.1-pro", "s2.1-pro-free"}:
         raise HTTPException(503, "Confira FISH_API_KEY e FISH_MODEL no .env e reinicie o assistente.")
+    voice = reader_voice.resolve_voice_id()
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", voice):
+        raise HTTPException(400, f"Configure {reader_voice.voice_env} com o ID da voz no .env.")
     encoder = None
     if passage.format == "mp3":
         try:

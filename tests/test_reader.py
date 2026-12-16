@@ -109,6 +109,21 @@ def test_missing_api_key_is_503(client: TestClient, fish_env: pytest.MonkeyPatch
     assert _speech(client, "dona_ana").status_code == 503
 
 
+def test_missing_api_key_wins_over_missing_voice_id(
+    client: TestClient, fish_env: pytest.MonkeyPatch
+) -> None:
+    # Instalação nova (nada configurado): o aviso aponta a chave, o primeiro passo
+    fish_env.delenv("FISH_API_KEY")
+    fish_env.delenv("FISH_DONA_ANA_ID")
+    fake = _install(fish_env, httpx.Response(200, content=PCM))
+
+    res = _speech(client, "dona_ana")
+
+    assert res.status_code == 503
+    assert "FISH_API_KEY" in res.json()["detail"]
+    assert fake.calls == []
+
+
 def test_fish_errors_are_translated(client: TestClient, fish_env: pytest.MonkeyPatch) -> None:
     _install(fish_env, httpx.Response(401, content=b"{}"))
     res = _speech(client, "dona_ana")
