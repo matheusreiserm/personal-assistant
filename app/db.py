@@ -8,10 +8,10 @@ schema: acrescente uma migração com o próximo número.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable, Iterator
 
 Migration = Callable[[sqlite3.Connection], None]
 
@@ -330,7 +330,7 @@ def apply_migrations(
             steps[version](conn)
             conn.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-                (version, datetime.now(timezone.utc).isoformat()),
+                (version, datetime.now(UTC).isoformat()),
             )
         except Exception:
             conn.rollback()

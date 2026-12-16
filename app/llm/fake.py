@@ -9,7 +9,6 @@ from app import services
 from app.llm.base import ChatTurnResult, LLMProvider, ToolActionRecord, TurnContext
 from app.tools import ToolExecutor
 
-
 PT_NUM_WORDS: dict[str, float] = {
     "um": 1.0,
     "uma": 1.0,

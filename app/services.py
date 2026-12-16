@@ -913,8 +913,8 @@ VALID_LOCATIONS = {"geladeira", "freezer", "armario", "despensa"}
 PT_STOPWORDS = {
     "a", "o", "as", "os", "um", "uma", "uns", "umas", "de", "da", "do", "das", "dos",
     "em", "na", "no", "nas", "nos", "para", "pra", "por", "com", "sem", "e", "ou",
-    "que", "qual", "quais", "quem", "onde", "como", "quando", "era", "foi", "eh", "e",
-    "eu", "tu", "ele", "ela", "nos", "voce", "me", "te", "se", "lhe", "falei", "disse",
+    "que", "qual", "quais", "quem", "onde", "como", "quando", "era", "foi", "eh",
+    "eu", "tu", "ele", "ela", "voce", "me", "te", "se", "lhe", "falei", "disse",
     "contei", "guardei", "salvei", "sobre", "mesmo", "mesma", "isso", "isto", "aquilo",
     "ter", "tenho", "tem", "tinha",
 }

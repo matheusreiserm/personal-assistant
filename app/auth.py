@@ -99,7 +99,7 @@ def sign_session_token(settings: Settings) -> str:
     pin = settings.ensure_runtime_pin()
     digest = hmac.new(
         settings.session_secret.encode("utf-8"),
-        f"session:{pin}".encode("utf-8"),
+        f"session:{pin}".encode(),
         hashlib.sha256,
     ).hexdigest()
     return digest

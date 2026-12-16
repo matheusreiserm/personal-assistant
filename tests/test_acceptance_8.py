@@ -11,7 +11,6 @@ from app.config import Settings
 from app.llm.fake import FakeLLMProvider
 from app.main import create_app
 
-
 ACCEPTANCE_COMMANDS = [
     "Adiciona café e leite à lista de compras.",
     "O que preciso comprar?",

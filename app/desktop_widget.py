@@ -16,7 +16,7 @@ import httpx
 from PIL import Image, ImageDraw, ImageTk
 
 from app.config import BASE_DIR
-from app.personas import AVATARS_DIR, AVATAR_EXTENSIONS, DEFAULT_PERSONA_ID, PERSONAS, list_personas
+from app.personas import AVATAR_EXTENSIONS, AVATARS_DIR, DEFAULT_PERSONA_ID, PERSONAS, list_personas
 from app.voice import DesktopVoiceSpeaker
 
 CHROMA_KEY = "#010203"

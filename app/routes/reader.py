@@ -61,15 +61,15 @@ def speech(passage: Passage):
         try:
             from imageio_ffmpeg import get_ffmpeg_exe
             encoder = get_ffmpeg_exe()
-        except (ImportError, RuntimeError):
-            raise HTTPException(503, "Atualize as dependências do projeto para gerar MP3.")
+        except (ImportError, RuntimeError) as exc:
+            raise HTTPException(503, "Atualize as dependências do projeto para gerar MP3.") from exc
     try:
         r = httpx.post("https://api.fish.audio/v1/tts", timeout=75,
                        headers={"Authorization": f"Bearer {key}", "model": model},
                        json={"text": text, "reference_id": voice, "format": "pcm",
                              "sample_rate": 24000, "prosody": {"speed": passage.speed}})
-    except httpx.RequestError:
-        raise HTTPException(502, "Falha de conexão com o Fish Audio. Tente novamente.")
+    except httpx.RequestError as exc:
+        raise HTTPException(502, "Falha de conexão com o Fish Audio. Tente novamente.") from exc
     if r.status_code in ERRORS:
         raise HTTPException(r.status_code, ERRORS[r.status_code])
     if not r.is_success or not r.content or len(r.content) % 2:
@@ -83,6 +83,6 @@ def speech(passage: Passage):
                               "-b:a", "96k", "-write_xing", "0", "-id3v2_version", "0",
                               "-f", "mp3", "pipe:1"], input=r.content, capture_output=True,
                              check=True, timeout=30).stdout
-    except (OSError, subprocess.SubprocessError):
-        raise HTTPException(500, "Não foi possível codificar o MP3 neste computador.")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(500, "Não foi possível codificar o MP3 neste computador.") from exc
     return Response(mp3, media_type="audio/mpeg")

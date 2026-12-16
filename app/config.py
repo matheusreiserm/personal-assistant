@@ -83,7 +83,7 @@ class Settings:
         return self.app_pin
 
     @classmethod
-    def from_env(cls, env_file: Path | str | None = None) -> "Settings":
+    def from_env(cls, env_file: Path | str | None = None) -> Settings:
         """Carrega configurações a partir de .env (se existir) e do ambiente."""
         target_env = Path(env_file) if env_file else BASE_DIR / ".env"
         if target_env.exists():
