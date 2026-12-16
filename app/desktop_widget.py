@@ -9,6 +9,7 @@ import threading
 import tkinter as tk
 import traceback
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +17,24 @@ import httpx
 from PIL import Image, ImageDraw, ImageTk
 
 from app.config import BASE_DIR
-from app.personas import AVATAR_EXTENSIONS, AVATARS_DIR, DEFAULT_PERSONA_ID, PERSONAS, list_personas
+from app.personas import (
+    ALIAS_TO_PERSONA,
+    AVATAR_EXTENSIONS,
+    AVATARS_DIR,
+    DEFAULT_PERSONA_ID,
+    PERSONAS,
+    list_personas,
+)
 from app.voice import DesktopVoiceSpeaker
+from app.voice_input import (
+    HOTKEY_LABEL,
+    GlobalHotkey,
+    VoiceEngine,
+    VoiceRequest,
+    VoiceState,
+    WakeHit,
+    check_voice_support,
+)
 
 CHROMA_KEY = "#010203"
 BG_MAIN = "#0b1120"
@@ -41,6 +58,56 @@ MIN_AVATAR_HEIGHT = 100
 MAX_AVATAR_HEIGHT = 420
 AVATAR_STEP = 24
 PREFS_FILE = BASE_DIR / "data" / "widget_prefs.json"
+
+LISTEN_COLOR = "#dc2626"
+# Aparência de cada estado da voz de entrada: (selo do avatar, botão 🎤, cor de fundo, cor do texto)
+VOICE_LOOK: dict[VoiceState, tuple[str, str, str, str]] = {
+    VoiceState.LISTENING: ("🎤 Ouvindo…", "● Ouvindo", LISTEN_COLOR, "#ffffff"),
+    VoiceState.TRANSCRIBING: ("⏳ Entendendo…", "…", WARN, WARN_TEXT),
+    VoiceState.RESPONDING: ("💬 Respondendo", "💬", ACCENT, "#052e16"),
+}
+VOICE_NOTICE_MS = 4000
+
+
+class _Tooltip:
+    """Dica que aparece com o mouse sobre um widget (funciona também em botão desabilitado)."""
+
+    def __init__(self, widget: tk.Widget, text_fn: Callable[[], str]) -> None:
+        self.widget = widget
+        self.text_fn = text_fn
+        self.tip: tk.Toplevel | None = None
+        widget.bind("<Enter>", self._show, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+
+    def _show(self, _event: Any = None) -> None:
+        text = self.text_fn()
+        if not text or self.tip is not None:
+            return
+        tip = tk.Toplevel(self.widget)
+        tip.overrideredirect(True)
+        tip.attributes("-topmost", True)
+        tk.Label(
+            tip,
+            text=text,
+            bg=BG_CARD,
+            fg=TEXT_MAIN,
+            font=("Segoe UI", 8),
+            wraplength=260,
+            justify="left",
+            padx=6,
+            pady=4,
+            bd=1,
+            relief="solid",
+        ).pack()
+        x = max(0, self.widget.winfo_rootx() - 200)
+        y = max(0, self.widget.winfo_rooty() - 56)
+        tip.geometry(f"+{x}+{y}")
+        self.tip = tip
+
+    def _hide(self, _event: Any = None) -> None:
+        if self.tip is not None:
+            self.tip.destroy()
+            self.tip = None
 
 
 def _find_avatar_file(persona_id: str, avatars_dir: Path = AVATARS_DIR) -> Path | None:
@@ -125,7 +192,17 @@ class FloatingAssistantApp:
 
         self.personas = list_personas()
         self.active_persona_id = DEFAULT_PERSONA_ID
+        self._prefs = self._load_prefs()
         self.avatar_height = self._load_avatar_height()
+        # Voz de entrada (opcional): sem as dependências, o 🎤 fica desabilitado com a dica
+        self.voice_support = check_voice_support()
+        self.wake_enabled = bool(self._prefs.get("wake_word", False))
+        self.voice_engine: VoiceEngine | None = None
+        self.hotkey: GlobalHotkey | None = None
+        self.voice_state = VoiceState.IDLE
+        self._voice_notice_text = ""
+        self._voice_notice_job: str | None = None
+        self._voice_reply_preview = ""
         self.voice_enabled = False
         self.expanded = False
         self._busy = False
@@ -163,32 +240,41 @@ class FloatingAssistantApp:
             self._async_sync_state(load_history=True)
             self.root.after(3000, self._poll_persona_loop)
             self.root.after(1500, self._poll_alerts_loop)
+            self.root.after(800, self._start_voice)
         else:
             self.root.after(120, self._run_smoke_safely)
 
-    def _load_avatar_height(self) -> int:
+    def _load_prefs(self) -> dict[str, Any]:
         if self.smoke_test:
-            return DEFAULT_AVATAR_HEIGHT
+            return {}
         try:
             if PREFS_FILE.is_file():
                 data = json.loads(PREFS_FILE.read_text(encoding="utf-8"))
-                val = int(data.get("avatar_height", DEFAULT_AVATAR_HEIGHT))
-                return max(MIN_AVATAR_HEIGHT, min(MAX_AVATAR_HEIGHT, val))
+                if isinstance(data, dict):
+                    return data
         except Exception:
             pass
-        return DEFAULT_AVATAR_HEIGHT
+        return {}
 
-    def _save_avatar_height(self) -> None:
+    def _load_avatar_height(self) -> int:
+        try:
+            val = int(self._prefs.get("avatar_height", DEFAULT_AVATAR_HEIGHT))
+        except (TypeError, ValueError):
+            return DEFAULT_AVATAR_HEIGHT
+        return max(MIN_AVATAR_HEIGHT, min(MAX_AVATAR_HEIGHT, val))
+
+    def _save_prefs(self) -> None:
         if self.smoke_test:
             return
+        self._prefs.update({"avatar_height": self.avatar_height, "wake_word": self.wake_enabled})
         try:
             PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            PREFS_FILE.write_text(
-                json.dumps({"avatar_height": self.avatar_height}),
-                encoding="utf-8",
-            )
+            PREFS_FILE.write_text(json.dumps(self._prefs), encoding="utf-8")
         except Exception:
             pass
+
+    def _save_avatar_height(self) -> None:
+        self._save_prefs()
 
     def _get_cutout(self, pid: str) -> ImageTk.PhotoImage:
         path = _find_avatar_file(pid)
@@ -208,11 +294,15 @@ class FloatingAssistantApp:
 
     def _build_collapsed_view(self) -> None:
         self.collapsed_frame = tk.Frame(self.root, bg=CHROMA_KEY, bd=0, highlightthickness=0)
+        # Borda fixa da cor transparente: acende (sem mudar o tamanho) enquanto a voz ouve
         self.avatar_lbl = tk.Label(
             self.collapsed_frame,
             bg=CHROMA_KEY,
             bd=0,
             cursor="hand2",
+            highlightthickness=3,
+            highlightbackground=CHROMA_KEY,
+            highlightcolor=CHROMA_KEY,
         )
         self.avatar_lbl.pack(padx=4, pady=(2, 0))
         self.badge_lbl = tk.Label(
@@ -226,6 +316,8 @@ class FloatingAssistantApp:
             bd=1,
             relief="solid",
             cursor="hand2",
+            wraplength=230,
+            justify="center",
         )
         self.badge_lbl.pack(pady=(2, 4))
 
@@ -258,6 +350,25 @@ class FloatingAssistantApp:
                     command=lambda p=pid: self._on_switch_clicked(p),
                 )
             self.context_menu.add_separator()
+        support = self.voice_support
+        self.context_menu.add_command(
+            label=f"Falar agora ({HOTKEY_LABEL})",
+            command=lambda: self._on_voice_trigger("menu"),
+            state="normal" if support.input_ok else "disabled",
+        )
+        self.wake_var = tk.BooleanVar(master=self.root, value=self.wake_enabled)
+        examples = " / ".join(f"Ei {p.label or p.name}" for p in PERSONAS.values())
+        self.context_menu.add_checkbutton(
+            label=f"Palavra de ativação ({examples})",
+            variable=self.wake_var,
+            command=self._on_wake_toggled,
+            state="normal" if support.wake_ok else "disabled",
+        )
+        if support.hint:
+            missing = "pip install -r requirements-voz.txt" if not support.input_ok else ""
+            short = missing or "python scripts/baixar_modelos_voz.py"
+            self.context_menu.add_command(label=f"Voz: {short}", state="disabled")
+        self.context_menu.add_separator()
         self.context_menu.add_command(label="Abrir chat", command=self._show_expanded)
         self.context_menu.add_command(label="Fechar", command=self.close)
 
@@ -275,7 +386,14 @@ class FloatingAssistantApp:
         header.bind("<ButtonPress-1>", self._on_drag_start)
         header.bind("<B1-Motion>", self._on_drag_move)
 
-        self.exp_avatar_lbl = tk.Label(header, bg=BG_CARD, bd=0)
+        self.exp_avatar_lbl = tk.Label(
+            header,
+            bg=BG_CARD,
+            bd=0,
+            highlightthickness=2,
+            highlightbackground=BG_CARD,
+            highlightcolor=BG_CARD,
+        )
         self.exp_avatar_lbl.pack(side="left", padx=(0, 8))
 
         title_box = tk.Frame(header, bg=BG_CARD)
@@ -465,6 +583,34 @@ class FloatingAssistantApp:
             cursor="hand2",
         )
         self.send_btn.pack(side="right")
+        self.mic_btn = tk.Button(
+            comp,
+            text="🎤",
+            command=lambda: self._on_voice_trigger("botão"),
+            bg=BG_INPUT,
+            fg=TEXT_MAIN,
+            disabledforeground=TEXT_MUTED,
+            relief="flat",
+            font=("Segoe UI", 9, "bold"),
+            padx=8,
+            pady=5,
+            cursor="hand2" if self.voice_support.input_ok else "arrow",
+            state="normal" if self.voice_support.input_ok else "disabled",
+        )
+        self.mic_btn.pack(side="right", padx=(0, 6))
+        _Tooltip(self.mic_btn, self._mic_tooltip)
+
+        self.voice_status_lbl = tk.Label(
+            self.expanded_frame,
+            text="",
+            bg=BG_MAIN,
+            fg=TEXT_MUTED,
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+            wraplength=330,
+        )
+        self.voice_status_lbl.pack(fill="x", padx=10, pady=(0, 6))
 
     def _on_drag_start(self, event: tk.Event[Any]) -> None:
         self._drag_start = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
@@ -604,6 +750,29 @@ class FloatingAssistantApp:
             return
         self.entry.delete(0, "end")
         self._append_chat_line("Você", msg, tag="user")
+        self._send_chat(msg)
+
+    def _send_chat(
+        self,
+        msg: str,
+        *,
+        force_speak: bool = False,
+        on_finished: Callable[[], None] | None = None,
+    ) -> None:
+        """Envia ao /api/chat fora da thread do Tk; mostra e (se pedido) fala a resposta.
+
+        `force_speak` fala mesmo com "Voz: OFF" (pedido feito por voz). `on_finished` é
+        chamado quando a fala termina, ou logo após mostrar a resposta/erro se não falar.
+        """
+
+        def finished() -> None:
+            if on_finished is not None:
+                on_finished()
+
+        if self._busy:
+            self._voice_notice("Aguarde a resposta anterior.")
+            finished()
+            return
         self._busy = True
         self.send_btn.configure(state="disabled", text="...")
 
@@ -628,10 +797,17 @@ class FloatingAssistantApp:
                     self.set_active_persona(pid)
                     self._append_chat_line(pname, reply, tag="assistant", meta=meta)
                     self._open_waze_links(actions)
-                    if self.voice_enabled:
-                        self.speaker.speak(reply, persona_id=pid)
                     self._busy = False
                     self.send_btn.configure(state="normal", text="Enviar")
+                    if force_speak:
+                        self._voice_reply_preview = reply
+                        self._refresh_badge()
+                        if not self.expanded:
+                            self._fit_collapsed_geometry()
+                    if self.voice_enabled or force_speak:
+                        self.speaker.speak(reply, persona_id=pid, on_done=finished)
+                    else:
+                        finished()
 
                 self.root.after(0, ui_update)
             except Exception as exc:
@@ -642,6 +818,7 @@ class FloatingAssistantApp:
                     self._append_chat_line("Erro", err_text, tag="meta")
                     self._busy = False
                     self.send_btn.configure(state="normal", text="Enviar")
+                    finished()
 
                 self.root.after(0, ui_err)
 
@@ -694,11 +871,136 @@ class FloatingAssistantApp:
         self._async_sync_state(load_history=False)
         self.root.after(3000, self._poll_persona_loop)
 
+    # --- Voz de entrada (app/voice_input.py) ---
+    def _ui(self, fn: Callable[..., None], *args: Any) -> None:
+        """Repassa um callback de outra thread para a thread do Tk."""
+        try:
+            self.root.after(0, lambda: fn(*args))
+        except (tk.TclError, RuntimeError):
+            pass  # janela já fechada
+
+    def _start_voice(self) -> None:
+        if not self.voice_support.input_ok or self.voice_engine is not None:
+            return
+        engine = VoiceEngine(
+            alias_to_persona=ALIAS_TO_PERSONA,
+            on_state=lambda state, _detail: self._ui(self._on_voice_state, state),
+            on_request=lambda request: self._ui(self._on_voice_request, request),
+            on_notice=lambda text: self._ui(self._voice_notice, text),
+        )
+        engine.set_wake_enabled(self.wake_enabled and self.voice_support.wake_ok)
+        engine.start()
+        preload = getattr(engine.transcriber, "preload_async", None)
+        if callable(preload):
+            preload()  # Whisper carregado uma vez, em segundo plano
+        self.voice_engine = engine
+        self.hotkey = GlobalHotkey(lambda: self._ui(self._on_voice_trigger, "atalho"))
+        if not self.hotkey.start():
+            self._voice_notice(self.hotkey.error or f"{HOTKEY_LABEL} indisponível.")
+
+    def _mic_tooltip(self) -> str:
+        if not self.voice_support.input_ok:
+            return self.voice_support.hint
+        return f"Falar com o assistente ({HOTKEY_LABEL}). Clique de novo para parar de ouvir."
+
+    def _on_voice_trigger(self, source: str) -> None:
+        if self.voice_engine is None:
+            self._voice_notice(self.voice_support.hint or "Voz de entrada ainda carregando.")
+            return
+        if self.voice_state in (VoiceState.IDLE, VoiceState.RESPONDING):
+            self.speaker.stop()  # interrompe a fala em curso: o usuário quer falar
+        self.voice_engine.trigger(source)
+
+    def _on_wake_toggled(self) -> None:
+        self.wake_enabled = bool(self.wake_var.get())
+        self._save_prefs()
+        if self.voice_engine is not None:
+            self.voice_engine.set_wake_enabled(self.wake_enabled and self.voice_support.wake_ok)
+        if self.wake_enabled:
+            names = " ou ".join(f"“Ei {p.label or p.name}”" for p in PERSONAS.values())
+            self._voice_notice(f"Ouvindo a palavra de ativação: diga {names}.")
+        else:
+            self._voice_notice("Palavra de ativação desligada.")
+
+    def _on_voice_state(self, state: VoiceState) -> None:
+        self.voice_state = state
+        look = VOICE_LOOK.get(state)
+        if look is None:
+            self._voice_reply_preview = ""
+            self.mic_btn.configure(text="🎤", bg=BG_INPUT, fg=TEXT_MAIN)
+            ring = CHROMA_KEY
+            exp_ring = BG_CARD
+        else:
+            _label, btn_text, bg, fg = look
+            self.mic_btn.configure(text=btn_text, bg=bg, fg=fg)
+            ring = exp_ring = bg
+            if state == VoiceState.LISTENING:
+                self.speaker.stop()
+                self._clear_voice_notice()
+        self.avatar_lbl.configure(highlightbackground=ring, highlightcolor=ring)
+        self.exp_avatar_lbl.configure(
+            highlightthickness=2, highlightbackground=exp_ring, highlightcolor=exp_ring
+        )
+        self._refresh_badge()
+        if not self.expanded:
+            self._fit_collapsed_geometry()
+
+    def _on_voice_request(self, request: VoiceRequest) -> None:
+        engine = self.voice_engine
+        wake = request.wake
+        if wake is not None and wake.persona_id != self.active_persona_id:
+            if request.text:
+                self.set_active_persona(wake.persona_id)  # o servidor troca pelo apelido
+            else:
+                self._on_switch_clicked(wake.persona_id)  # "Ei Painho" sem pedido
+        if not request.text:
+            return
+        self._append_chat_line("Você 🎤", request.transcript or request.text, tag="user")
+
+        def finished() -> None:
+            if engine is not None:
+                engine.finish_response(request.request_id)
+
+        self._send_chat(request.text, force_speak=True, on_finished=finished)
+
+    def _voice_notice(self, text: str) -> None:
+        """Aviso curto da voz: na linha abaixo do campo e, recolhida, no selo."""
+        self._voice_notice_text = text
+        self.voice_status_lbl.configure(text=f"🎤 {text}" if text else "")
+        if self._voice_notice_job is not None:
+            self.root.after_cancel(self._voice_notice_job)
+        self._voice_notice_job = self.root.after(VOICE_NOTICE_MS, self._clear_voice_notice)
+        self._refresh_badge()
+        if not self.expanded:
+            self._fit_collapsed_geometry()
+
+    def _clear_voice_notice(self) -> None:
+        if self._voice_notice_job is not None:
+            try:
+                self.root.after_cancel(self._voice_notice_job)
+            except tk.TclError:
+                pass
+        self._voice_notice_job = None
+        self._voice_notice_text = ""
+        self.voice_status_lbl.configure(text="")
+        self._refresh_badge()
+        if not self.expanded:
+            self._fit_collapsed_geometry()
+
     # --- Alertas do vigia ---
     def _refresh_badge(self) -> None:
-        """Selo do avatar recolhido: nome da persona ou aviso de alertas pendentes."""
+        """Selo do avatar recolhido: voz, aviso curto, alertas pendentes ou nome da persona."""
+        look = VOICE_LOOK.get(self.voice_state)
         count = len(self.pending_alerts)
-        if count:
+        if look is not None:
+            label, _btn, bg, fg = look
+            if self.voice_state == VoiceState.RESPONDING and self._voice_reply_preview:
+                preview = " ".join(self._voice_reply_preview.split())
+                label = "💬 " + (preview[:90] + "…" if len(preview) > 90 else preview)
+            self.badge_lbl.configure(text=label, bg=bg, fg=fg)
+        elif self._voice_notice_text:
+            self.badge_lbl.configure(text=f"🎤 {self._voice_notice_text}", bg=BG_CARD, fg=TEXT_MUTED)
+        elif count:
             label = f"⏰ {count} alerta" + ("s" if count > 1 else "")
             self.badge_lbl.configure(text=label, bg=WARN, fg=WARN_TEXT)
         else:
@@ -845,9 +1147,41 @@ class FloatingAssistantApp:
         self._apply_alerts([])
         assert not self.alert_frame.winfo_manager(), "Cartão não sumiu sem alertas"
         assert self.badge_lbl.cget("text") == PERSONAS[self.active_persona_id].name
+
+        # Voz de entrada: o 🎤 segue as dependências; cada estado acende selo, botão e avatar
+        expected_state = "normal" if self.voice_support.input_ok else "disabled"
+        assert str(self.mic_btn.cget("state")) == expected_state, "Estado do 🎤 errado"
+        if not self.voice_support.input_ok:
+            assert "requirements-voz.txt" in self._mic_tooltip(), "Falta a dica de instalação"
+        for state in (VoiceState.LISTENING, VoiceState.TRANSCRIBING, VoiceState.RESPONDING):
+            self._on_voice_state(state)
+            assert self.badge_lbl.cget("text") == VOICE_LOOK[state][0], f"Selo em {state}"
+            assert self.mic_btn.cget("text") == VOICE_LOOK[state][1], f"Botão em {state}"
+            assert self.avatar_lbl.cget("highlightbackground") != CHROMA_KEY
+        self._on_voice_state(VoiceState.IDLE)
+        assert self.badge_lbl.cget("text") == PERSONAS[self.active_persona_id].name
+        assert self.avatar_lbl.cget("highlightbackground") == CHROMA_KEY
+        # "Ei <persona>" sem pedido só troca a persona
+        other = ids[0] if self.active_persona_id != ids[0] else target
+        wake = WakeHit(persona_id=other, alias="teste", phrase="ei teste")
+        self._on_voice_request(
+            VoiceRequest(request_id=1, text="", transcript="", source="palavra", wake=wake)
+        )
+        assert self.active_persona_id == other, "Palavra de ativação não trocou a persona"
+        self._voice_notice("Não ouvi nada.")
+        assert self.badge_lbl.cget("text") == "🎤 Não ouvi nada."
+        self._clear_voice_notice()
+        assert self.badge_lbl.cget("text") == PERSONAS[self.active_persona_id].name
+        self.root.update_idletasks()
+        w, h = self.root.winfo_width(), self.root.winfo_height()
+        assert w < 320 and h < 360, f"Janela recolhida ficou grande demais: {w}x{h}"
         self.root.after(150, self.close)
 
     def close(self) -> None:
+        if self.hotkey is not None:
+            self.hotkey.stop()
+        if self.voice_engine is not None:
+            self.voice_engine.shutdown()
         self.speaker.stop()
         try:
             self.root.destroy()

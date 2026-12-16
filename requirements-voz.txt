@@ -1,0 +1,16 @@
+# Voz de entrada da janela flutuante (opcional; só Windows).
+# Sem estes pacotes, o widget funciona como antes e o botão 🎤 fica desabilitado.
+#   pip install -r requirements-voz.txt
+#   python scripts/baixar_modelos_voz.py   (Vosk pt-BR ~31 MB + Whisper small ~464 MB)
+# A suíte de testes e a CI não precisam deles.
+-r requirements.txt
+# Microfone (PortAudio já vem na wheel do Windows) e áudio como array para o Whisper
+sounddevice>=0.5.6,<0.6
+numpy>=2.5,<3
+# Palavra de ativação contínua com gramática restrita ("ei painho", "oi zico"…)
+vosk>=0.3.45,<0.4
+# Transcrição do pedido em CPU (int8); modelo em VOICE_STT_MODEL (padrão "small")
+faster-whisper>=1.2.1,<2
+# Detector de fala para o corte por silêncio: ~100 KB, em C, sem modelo para baixar e
+# mais firme que só energia diante de ruído (sem ele, o corte usa energia RMS)
+webrtcvad-wheels>=2.0.14,<3
