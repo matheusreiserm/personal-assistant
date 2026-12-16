@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal, get_args
 
 from app import services
+from app.agents.vida import vida_context
 from app.config import Settings
 from app.personas import PersonaConfig
 from app.tools import ToolExecutor, ToolSpec
@@ -53,11 +54,31 @@ AGENTS: dict[str, AgentSpec] = {
         description="Assistente doméstico: compras, tarefas, lembretes, estoque e memória.",
         prompt_file="geral.md",
     ),
+    "vida": AgentSpec(
+        id="vida",
+        name="Vida",
+        description="Produtividade e hábitos com base nos seus registros",
+        prompt_file="vida.md",
+        tool_names=(
+            "log_life_entry",
+            "list_life_entries",
+            "delete_life_entry",
+            "get_life_stats",
+            "get_productivity_stats",
+            "get_activity_timeline",
+            "list_tasks",
+            "get_daily_summary",
+            "list_reminders",
+            "search_memory",
+            "save_memory",
+        ),
+        model_tier="deep",
+    ),
 }
 
 # Gancho para agentes que precisam de contexto extra no prompt (ex.: regras pessoais).
 # Chave = id do agente; a função recebe as configurações e devolve o texto a injetar.
-CONTEXT_PROVIDERS: dict[str, Callable[[Settings], str]] = {}
+CONTEXT_PROVIDERS: dict[str, Callable[[Settings], str]] = {"vida": vida_context}
 
 
 def get_agent(agent_id: str | None) -> AgentSpec:

@@ -231,3 +231,70 @@ class MemoryUpdateInput(BaseModel):
 
 class MemoryDeleteInput(BaseModel):
     memory_id: int = Field(..., ge=1)
+
+
+# --- Registros de vida (agente "vida") ---
+LifeKind = Literal["habit", "focus", "metric", "note"]
+LifePeriod = Literal[7, 30, 90]
+
+
+class LifeEntryCreate(BaseModel):
+    """Corpo do POST /api/lifelog; tipos e limites finos são validados em app.lifelog (400)."""
+
+    kind: str = Field(..., max_length=40)
+    name: str = Field(..., max_length=500)
+    value: float | str | None = None
+    unit: str | None = Field(default=None, max_length=100)
+    note: str | None = Field(default=None, max_length=5000)
+    occurred_at: str | None = Field(default=None, max_length=80)
+
+
+class LifeLogInput(BaseModel):
+    kind: LifeKind = Field(
+        ...,
+        description=(
+            "habit = hábito feito (ex.: meditação, academia); focus = sessão de foco, "
+            "value em minutos; metric = medida numérica (ex.: sono 7 h, humor 4); "
+            "note = anotação livre"
+        ),
+    )
+    name: str = Field(
+        ..., min_length=1, max_length=120, description="O quê: 'leitura', 'academia', 'sono'..."
+    )
+    value: float | None = Field(
+        default=None,
+        description="Número: minutos de foco (1 a 720) ou valor da métrica; hábito sem valor conta 1",
+    )
+    unit: str = Field(default="", max_length=20, description="Unidade da métrica (ex.: h, kg)")
+    note: str = Field(default="", max_length=2000, description="Observação opcional")
+    occurred_at: str | None = Field(
+        default=None,
+        max_length=80,
+        description="Quando foi: vazio = agora; 'hoje às 14h', 'ontem à noite', DD/MM ou ISO-8601",
+    )
+
+
+class LifeListInput(BaseModel):
+    kind: LifeKind | None = Field(default=None, description="Filtra pelo tipo")
+    name: str | None = Field(default=None, max_length=120, description="Filtra pelo nome exato")
+    days: int = Field(default=7, ge=1, le=365, description="Janela em dias, contando hoje")
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class LifeDeleteInput(BaseModel):
+    entry_id: int = Field(..., ge=1, description="ID do registro (veja list_life_entries)")
+
+
+class LifeStatsInput(BaseModel):
+    kind: LifeKind | None = Field(default=None, description="Filtra pelo tipo")
+    name: str | None = Field(default=None, max_length=120, description="Filtra pelo nome exato")
+    days: LifePeriod = Field(default=7, description="Período: 7, 30 ou 90 dias")
+
+
+class ProductivityStatsInput(BaseModel):
+    days: LifePeriod = Field(default=7, description="Período: 7, 30 ou 90 dias")
+
+
+class ActivityTimelineInput(BaseModel):
+    days: int = Field(default=7, ge=1, le=90, description="Janela em dias, contando hoje")
+    limit: int = Field(default=40, ge=1, le=100, description="Máximo de eventos (os mais recentes)")

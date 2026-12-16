@@ -194,13 +194,15 @@ ACTION_LOG_PREFIX = "[registro]"
 ACTION_LOG_MAX_CHARS = 300
 ACTION_LOG_REFS_PER_ACTION = 5
 
-# Chave do payload da tool -> rótulo da referência (task#12, reminder#3...)
+# Chave do payload da tool -> rótulo da referência (task#12, reminder#3, registro#5...)
 _REF_LABELS = {
     "tasks": "task",
     "undated_tasks": "task",
     "reminders": "reminder",
     "items": "item",
     "memories": "memory",
+    "entry": "registro",
+    "entries": "registro",
 }
 
 

@@ -32,6 +32,7 @@ COMMANDS = [
     "Guarda que a saída para a praia X é a saída 12.",
     "Qual era a saída que eu te falei?",
 ]
+LIFE_COMMAND = "Registra 25 min de foco em leitura."
 
 
 def _remove_tree(path: Path, attempts: int = 40) -> None:
@@ -152,6 +153,12 @@ def main() -> int:
                     print(f"  PASS [{idx}/8]: {cmd} -> {data['reply']}")
                     if args.live_gemini:
                         time.sleep(1.0)
+
+                # Agente "vida": registro de foco pelo chat vai para o especialista
+                r = client.post("/api/chat", json={"message": LIFE_COMMAND})
+                assert r.status_code == 200, f"Falha no registro de vida: {r.text}"
+                assert r.json()["agent_id"] == "vida", f"Agente inesperado: {r.json()}"
+                print(f"  PASS [vida]: {LIFE_COMMAND} -> {r.json()['reply']}")
         finally:
             proc1.terminate()
             proc1.wait(timeout=10)
@@ -180,7 +187,16 @@ def main() -> int:
                 mems = client2.get("/api/memory").json()["memories"]
                 assert any("12" in m["fact"] for m in mems), f"Memórias inesperadas: {mems}"
 
-                print("[3/4] PASS: Persistencia real apos reinicio confirmada (Compras, Estoque, Lembretes, Memoria)")
+                entries = client2.get("/api/lifelog?kind=focus").json()["entries"]
+                assert any(
+                    "leitura" in _norm(e["name"]) and e["value"] == 25 and e["source"] == "chat"
+                    for e in entries
+                ), f"Registros de vida inesperados: {entries}"
+
+                print(
+                    "[3/4] PASS: Persistencia real apos reinicio confirmada "
+                    "(Compras, Estoque, Lembretes, Memoria, Registros de vida)"
+                )
 
                 # Verifica estaticos da PWA
                 for path in [
