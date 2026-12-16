@@ -46,7 +46,7 @@ def create_app(
         task: asyncio.Task[None] | None = None
         if resolved_settings.watchdog_enabled:
             task = asyncio.create_task(
-                watchdog.run_forever(resolved_settings, app_.state.llm_provider.is_configured)
+                watchdog.run_forever(resolved_settings, app_.state.llm_provider)
             )
         try:
             yield
