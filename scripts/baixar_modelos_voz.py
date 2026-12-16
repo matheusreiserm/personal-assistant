@@ -1,11 +1,11 @@
 """Baixa os modelos da voz de entrada da janela flutuante para data/models/.
 
 Uso:
-    python scripts/baixar_modelos_voz.py [--stt-model small] [--sem-vosk] [--sem-whisper]
+    python scripts/baixar_modelos_voz.py [--stt-model base|small] [--sem-vosk] [--sem-whisper]
 
 - Vosk pt-BR pequeno (vosk-model-small-pt-0.3, ~31 MB): palavra de ativação ("Ei Painho").
   O zip é baixado, conferido e descompactado em data/models/vosk-model-small-pt-0.3/.
-- faster-whisper (padrão: VOICE_STT_MODEL ou "small", ~464 MB): transcrição do pedido.
+- faster-whisper (padrão: VOICE_STT_MODEL ou "base", ~142 MB; "small" ~464 MB): transcrição do pedido.
   Fica no cache do Hugging Face em data/models/whisper/ e é carregado uma vez em int8
   para confirmar que funciona.
 
@@ -101,7 +101,7 @@ def baixar_whisper(model_name: str, models_dir: Path = WHISPER_DIR) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Baixa os modelos da voz de entrada.")
     parser.add_argument(
-        "--stt-model", default=None, help="Modelo do Whisper (padrão: VOICE_STT_MODEL ou small)"
+        "--stt-model", default=None, help="Modelo do Whisper (padrão: VOICE_STT_MODEL ou base)"
     )
     parser.add_argument("--sem-vosk", action="store_true", help="Não baixa o modelo Vosk")
     parser.add_argument("--sem-whisper", action="store_true", help="Não baixa o Whisper")

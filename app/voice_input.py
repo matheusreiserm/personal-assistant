@@ -5,7 +5,7 @@ de voz são opcionais (requirements-voz.txt) e só são importadas quando usadas
 
 - sounddevice + numpy: microfone (PCM 16 kHz mono, int16) e conversão para o Whisper;
 - vosk: palavra de ativação contínua com gramática restrita ("ei painho", "oi zico"…);
-- faster-whisper: transcrição do pedido (modelo VOICE_STT_MODEL, padrão "small", int8);
+- faster-whisper: transcrição do pedido (modelo VOICE_STT_MODEL, padrão "base", int8);
 - webrtcvad-wheels: detector de fala para o corte por silêncio (sem ele, energia RMS).
 
 Fluxo: gatilho (botão, atalho ou palavra) → OUVINDO (grava até ~0,8 s de silêncio,
@@ -50,7 +50,7 @@ WHISPER_DIR = MODELS_DIR / "whisper"
 VOSK_MODEL_NAME = "vosk-model-small-pt-0.3"
 VOSK_MODEL_URL = f"https://alphacephei.com/vosk/models/{VOSK_MODEL_NAME}.zip"
 STT_MODEL_ENV = "VOICE_STT_MODEL"
-DEFAULT_STT_MODEL = "small"
+DEFAULT_STT_MODEL = "base"  # ~1,4 s por pedido curto no i5-1235U; "small" ~4,9 s
 
 WAKE_PREFIXES = ("ei", "oi")
 UNKNOWN_TOKEN = "[unk]"
@@ -148,7 +148,7 @@ def check_voice_support(
 
 
 def stt_model_name(environ: Mapping[str, str] | None = None) -> str:
-    """Modelo do Whisper: VOICE_STT_MODEL do ambiente, depois do .env, senão "small"."""
+    """Modelo do Whisper: VOICE_STT_MODEL do ambiente, depois do .env, senão "base"."""
     env = os.environ if environ is None else environ
     value = (env.get(STT_MODEL_ENV) or "").strip()
     if not value and environ is None:

@@ -36,6 +36,7 @@ personal-assistant/
 │   ├── auth.py             # PIN, cookie HMAC, bypass local estrito e RateLimiter
 │   ├── personas.py         # Carga e validação do TOML de personas, avatares e chamados
 │   ├── voice.py            # edge-tts (MP3) e fala da janela flutuante (winmm/SAPI)
+│   ├── voice_input.py      # Voz de entrada opcional: Vosk (ativação), webrtcvad, faster-whisper
 │   ├── desktop_widget.py   # Janela flutuante always-on-top (Tkinter + Pillow), só Windows
 │   ├── schemas.py          # Modelos Pydantic v2 da API e das tools
 │   ├── services.py         # Regras de negócio e SQL de compras, tarefas, lembretes,

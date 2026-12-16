@@ -202,6 +202,27 @@ Obsidian lidas e e-mails do Gmail resumidos saem do computador. Com o Ollama, fi
 No logon, `scripts/iniciar_fundo.py` sobe o servidor oculto e abre a janela flutuante. Só
 roda uma instância, e fechar a janela encerra o servidor que ele subiu.
 
+### Falar com a janela flutuante
+
+A voz de entrada é opcional e fica fora do `requirements.txt` (~310 MB de pacotes):
+
+```powershell
+.venv\Scripts\pip install -r requirements-voz.txt
+.venv\Scripts\python scripts\baixar_modelos_voz.py   # Vosk pt-BR ~31 MB + Whisper base ~142 MB
+```
+
+Três jeitos de chamar, todos em pt-BR:
+
+- o botão 🎤 da janela;
+- **Ctrl+Alt+Espaço**, de qualquer programa, mesmo com a janela recolhida;
+- a palavra de ativação ("Oi Painho", "Ei Zico"…, montada dos apelidos das personas),
+  ligada pelo menu da janela (botão direito). Ela troca para a persona chamada.
+
+O pedido vai para o chat e a resposta é falada. A transcrição roda no computador
+(faster-whisper); o padrão `VOICE_STT_MODEL=base` leva ~1,4 s por pedido curto, e `small`
+acerta mais, mas leva ~5 s. "Painho" não existe no vocabulário do modelo Vosk pequeno:
+"Oi Painho" e o atalho são mais confiáveis que "Ei Painho".
+
 ## Personas
 
 As personas ficam em `config/personas.toml`, com os avatares em `static/avatars/`

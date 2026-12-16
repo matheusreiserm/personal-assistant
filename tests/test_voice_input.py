@@ -536,7 +536,7 @@ def test_hotkey_off_windows_and_stt_model_setting(monkeypatch: pytest.MonkeyPatc
     assert hotkey.start() is False and "Windows" in hotkey.error
     hotkey.stop()
     assert vi.stt_model_name({"VOICE_STT_MODEL": " base "}) == "base"
-    assert vi.stt_model_name({}) == "small"
+    assert vi.stt_model_name({}) == "base"
 
 
 def test_beep_wav_and_speaker_done_callback(tmp_path: Path) -> None:

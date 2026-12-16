@@ -29,6 +29,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Background launcher `scripts/iniciar_fundo.py` (hidden server plus floating window,
   single instance, stops the server when the window closes) and
   `scripts/inicio_automatico.ps1` (Startup-folder shortcut; `-Remover` turns it off).
+- Voice input in the floating window (`app/voice_input.py`, optional
+  `requirements-voz.txt`, models via `scripts/baixar_modelos_voz.py`): 🎤 button, global
+  Ctrl+Alt+Space hotkey and an optional Vosk wake word built from the persona aliases.
+  Speech is detected with webrtcvad plus an energy floor and transcribed locally with
+  faster-whisper (`VOICE_STT_MODEL`, default `base`). The reply is spoken.
 
 ### Changed
 
