@@ -47,10 +47,15 @@ pip install -r requirements-dev.txt
 python -m pytest              # offline, no GEMINI_API_KEY needed
 python scripts/verify_e2e.py  # end-to-end: fake provider, real uvicorn server
 ruff check .
-ruff format --check .
 ```
 
-Ruff is configured in `pyproject.toml`.
+Ruff is configured in `pyproject.toml`. CI requires `ruff check .` to pass, plus pytest
+and `verify_e2e.py` on Ubuntu and Windows with Python 3.11 and 3.14.
+
+`ruff format --check .` is **not** required yet: the code has not been formatted in one
+go, and about 29 files would change today. Don't reformat files you are not otherwise
+touching, so that diffs stay readable. Adopting the formatter is tracked in
+[ROADMAP.md](ROADMAP.md).
 
 ## Commits
 
