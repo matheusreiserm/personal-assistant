@@ -27,7 +27,7 @@ jobs:
       - name: ruff check
         run: ruff check --output-format=github .
       # ruff format --check fica de fora até o código ser formatado de uma vez
-      # (hoje 19 de 39 arquivos seriam reformatados).
+      # (hoje cerca de 29 de 57 arquivos seriam reformatados; veja ROADMAP.md).
 
   test:
     name: Testes (${{ matrix.os }}, Python ${{ matrix.python }})
