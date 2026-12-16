@@ -62,6 +62,12 @@ class Settings:
     retention_days: int = 0  # 0 desliga
     # Cofre do Obsidian; vazio = autodetectar o cofre aberto em %APPDATA%\obsidian
     obsidian_vault: str = ""
+    # Spotify (OAuth PKCE, sem client secret); vazio = a integração pede a configuração
+    spotify_client_id: str = ""
+    # LLM local via Ollama (ASSISTANT_LLM_PROVIDER=ollama)
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:4b"
+    ollama_num_ctx: int = 8192
 
     @property
     def tzinfo(self) -> ZoneInfo:
@@ -72,6 +78,11 @@ class Settings:
     def log_dir(self) -> Path:
         """Pasta do log rotativo, ao lado do banco (data/logs no uso normal)."""
         return self.db_path.parent / "logs"
+
+    @property
+    def spotify_token_path(self) -> Path:
+        """Cache do token do Spotify, ao lado do banco (data/spotify/token.json no uso normal)."""
+        return self.db_path.parent / "spotify" / "token.json"
 
     def is_gemini_configured(self) -> bool:
         """Indica se há uma chave Gemini preenchida e não vazia."""
@@ -135,4 +146,11 @@ class Settings:
             review_min_events=_parse_int(os.getenv("REVIEW_MIN_EVENTS"), 5, 1, 1000),
             retention_days=_parse_int(os.getenv("RETENTION_DAYS"), 90, 0, 3650),
             obsidian_vault=os.getenv("OBSIDIAN_VAULT", "").strip(),
+            spotify_client_id=os.getenv("SPOTIFY_CLIENT_ID", "").strip(),
+            ollama_base_url=(
+                os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/")
+                or "http://127.0.0.1:11434"
+            ),
+            ollama_model=os.getenv("OLLAMA_MODEL", "qwen3:4b").strip() or "qwen3:4b",
+            ollama_num_ctx=_parse_int(os.getenv("OLLAMA_NUM_CTX"), 8192, 512, 131072),
         )
